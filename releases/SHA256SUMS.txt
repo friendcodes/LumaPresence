@@ -1,0 +1,2 @@
+f13f2b01f892cd7e5e220e95fa3a77953326dd6df82577fdf4bff558a5e9f85d  releases/LumaPresence-v1.0.0-documentation.zip
+6a1b4d1969935340c11eb9d960d77a045ab1601b7bd425506332931af376ef07  releases/LumaPresence-v1.0.0-source.zip

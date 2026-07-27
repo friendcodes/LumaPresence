@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Validate source
+        run: python scripts/validate-source.py
+      - name: Build portable application
+        shell: cmd
+        run: BUILD-CI.bat
+      - name: Create portable package
+        shell: powershell
+        run: scripts/package-release.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+      - name: Install Inno Setup
+        shell: powershell
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        shell: powershell
+        run: scripts/build-installer.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+      - name: Write checksums
+        shell: powershell
+        run: scripts/write-checksums.ps1
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*

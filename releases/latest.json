@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "channel": "stable",
+  "tag": "v1.0.0",
+  "notes": "Initial public LumaPresence release with simple mode, content profiles, colour tagged presets, sorting, customisation and GitHub update support.",
+  "builds": [
+    "LumaPresence-v1.0.0-source.zip",
+    "LumaPresence-v1.0.0-documentation.zip"
+  ]
+}
