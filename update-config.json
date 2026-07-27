@@ -1,0 +1,8 @@
+{
+  "provider": "github",
+  "owner": "kitazilla",
+  "repository": "LumaPresence",
+  "channel": "stable",
+  "installerPattern": "*-Setup.exe",
+  "silentInstallArguments": "/VERYSILENT /NORESTART"
+}
