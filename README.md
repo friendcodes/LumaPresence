@@ -1,4 +1,4 @@
-# LumaPresence
+# LumaPresence (by kitazilla)
 
 LumaPresence is a flexible Discord Rich Presence studio for Windows. It gives people a practical way to build, preview, save and switch rich presence profiles without editing configuration files by hand.
 
@@ -43,11 +43,9 @@ Simple mode keeps Presence, Presets and Settings visible and hides the advanced 
 
 Visual Studio 2022 can also open `LumaPresence.sln` and build the Release configuration.
 
-## Create a release
+## Forks guidance
 
-Push a tag such as `v1.0.0`. The release workflow validates the source, builds the application on Windows, creates a portable zip, compiles the Inno Setup installer, writes SHA-256 checksums and publishes the files to GitHub Releases.
-
-The updater reads the repository configured under Settings. Forks should change the default `UpdateRepository` value in `AppState.cs` or set it in the app before publishing releases.
+Forks should change the default `UpdateRepository` value in `AppState.cs` or set it in the app before publishing releases.
 
 ## Project structure
 
