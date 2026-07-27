@@ -77,7 +77,7 @@ jobs:
         run: Compress-Archive dist/portable/* "dist/$env:SAFE_NAME-$env:VERSION-Windows-Portable.zip" -CompressionLevel Optimal
 
       - name: Build installer and uninstaller
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.5
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
         with:
           path: installer/LumaPresence.iss
           options: /DMyAppVersion=${{ env.VERSION }}
