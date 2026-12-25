@@ -95,7 +95,7 @@ namespace LumaPresence
                 {
                     IAsyncResult attempt = probe.BeginConnect("127.0.0.1", port, null, null);
 
-                    if (!attempt.AsyncWaitHandle.WaitOne(250))
+                    if (!attempt.AsyncWaitHandle.WaitOne(80))
                         return false;
 
                     probe.EndConnect(attempt);

@@ -1,10 +1,11 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "channel": "stable",
-  "tag": "v1.0.0",
-  "notes": "Initial public LumaPresence release with simple mode, content profiles, colour tagged presets, sorting, customisation and GitHub update support.",
+  "tag": "v1.1.0",
+  "repository": "friendcodes/LumaPresence",
+  "notes": "Reliability, efficiency, automatic updates, a cleaner modern interface, accessibility and keyboard shortcuts. Author renamed to friendcodes.",
   "builds": [
-    "LumaPresence-v1.0.0-source.zip",
-    "LumaPresence-v1.0.0-documentation.zip"
+    "LumaPresence-v1.1.0-portable.zip",
+    "LumaPresence-v1.1.0-setup.exe"
   ]
 }

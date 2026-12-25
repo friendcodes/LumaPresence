@@ -15,7 +15,7 @@ namespace LumaPresence
         // the narrowest supported window instead of creating a horizontal scroll position.
         private const int ContentWidth = 400;
         private const string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-        private const string RunValue = "LumaPresence-Kitazilla";
+        private const string RunValue = "LumaPresence-FriendCodes";
 
         private readonly PresenceService service;
         private readonly Panel sidebar = new Panel();
@@ -31,13 +31,22 @@ namespace LumaPresence
         private readonly DsButton connectButton = new DsButton();
         private readonly DsButton updateButton = new DsButton();
         private readonly Timer clockTimer = new Timer();
+        private readonly Timer saveTimer = new Timer();
+        private readonly Timer previewTimer = new Timer();
         private readonly NotifyIcon tray = new NotifyIcon();
+        private DsButton simpleButton;
 
         private readonly List<DsButton> navButtons = new List<DsButton>();
         private readonly List<Panel> pages = new List<Panel>();
 
         private bool loading = true;
         private bool reallyClose;
+        private bool updateBusy;
+        private bool updateNoticeShown;
+        private bool applyingUpdate;
+        private bool trayHintShown;
+        private string lastClockText = "";
+        private string statusOverride = "";
 
         // Presence page
         private DsTextBox appIdBox;
@@ -93,6 +102,7 @@ namespace LumaPresence
         private DsToggle rememberLastConfig;
         private DsToggle simpleModeToggle;
         private DsToggle checkForUpdatesToggle;
+        private DsToggle autoInstallUpdatesToggle;
         private DsToggle prereleaseToggle;
         private DsTextBox updateRepositoryBox;
         private DsToggle autoSuggestToggle;
@@ -101,7 +111,9 @@ namespace LumaPresence
         private DsCombo pipeBox;
         private DsTextBox tmdbKeyBox;
         private DsCombo themeBox;
+        private DsCombo accentPresetBox;
         private DsTextBox accentBox;
+        private static readonly string[] AccentPresetHex = { "", "#5865F2", "#0EA5A4", "#22A06B", "#D98E04", "#E0526B", "#8B5CF6" };
         private DsCombo uiScaleBox;
         private DsToggle autofillEnabled;
         private DsCombo contentTypeBox;
@@ -155,6 +167,13 @@ namespace LumaPresence
             clockTimer.Interval = 1000;
             clockTimer.Tick += delegate { OnClockTick(); };
             clockTimer.Start();
+
+            // Text and setting changes are saved once typing settles, not on every key press.
+            saveTimer.Interval = 1000;
+            saveTimer.Tick += delegate { saveTimer.Stop(); AppState.Save(); };
+
+            previewTimer.Interval = 120;
+            previewTimer.Tick += delegate { previewTimer.Stop(); UpdatePreview(); };
 
             Load += OnFormLoad;
             FormClosing += OnFormClosing;
@@ -222,7 +241,7 @@ namespace LumaPresence
             editorLayout.RowCount = 2;
             editorLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             editorLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+            editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
             workspace.Controls.Add(editorLayout);
 
             bottomBar.Dock = DockStyle.Fill;
@@ -263,16 +282,16 @@ namespace LumaPresence
             Ico[] icons = { Ico.Presence, Ico.Image, Ico.Link, Ico.Clock, Ico.Download, Ico.Star, Ico.Gear };
             string[] hints =
             {
-                "The main text people see on your profile.",
-                "Pick artwork by pasting an image link.",
-                "Up to two link buttons, plus party size.",
-                "Show an elapsed or remaining timer.",
-                "Fill everything in automatically from IMDb, VNDB and more.",
-                "Save and switch between complete setups.",
-                "Startup, tray, performance and import templates."
+                "The main text people see on your profile (Ctrl+1).",
+                "Pick artwork by pasting an image link (Ctrl+2).",
+                "Up to two link buttons, plus party size (Ctrl+3).",
+                "Show an elapsed or remaining timer (Ctrl+4).",
+                "Fill everything in automatically from IMDb, VNDB and more (Ctrl+5).",
+                "Save and switch between complete setups (Ctrl+6).",
+                "Startup, tray, performance, appearance and import templates (Ctrl+7)."
             };
 
-            int y = 84;
+            int y = 88;
 
             for (int i = 0; i < names.Length; i++)
             {
@@ -284,6 +303,8 @@ namespace LumaPresence
                 nav.Size = new Size(204, 38);
                 nav.Location = new Point(12, y);
                 nav.ForeColor = Theme.TextSecondary;
+                nav.AccessibleDescription = hints[i];
+                nav.TabStop = true;
 
                 int index = i;
                 nav.Click += delegate { ShowPage(index); };
@@ -295,7 +316,7 @@ namespace LumaPresence
                 y += 42;
             }
 
-            DsButton simpleButton = new DsButton();
+            simpleButton = new DsButton();
             simpleButton.Text = "Simple mode"; simpleButton.Icon = Ico.Gear; simpleButton.Kind = DsButtonKind.Ghost; simpleButton.Align = ContentAlignment.MiddleLeft;
             simpleButton.Size = new Size(204, 36); simpleButton.Location = new Point(12, y + 4); simpleButton.ForeColor = Theme.TextSecondary;
             simpleButton.Click += delegate { AppState.Options.SimpleMode = !AppState.Options.SimpleMode; ApplySimpleMode(); AppState.Save(); };
@@ -344,11 +365,15 @@ namespace LumaPresence
 
         private void BuildBottomBar()
         {
+            DsSeparator topLine = new DsSeparator();
+            topLine.Dock = DockStyle.Top;
+            bottomBar.Controls.Add(topLine);
+
             statusDot.Text = "\u25CF";
-            statusDot.Font = new Font("Segoe UI", 12f);
+            statusDot.Font = new Font("Segoe UI", 10f);
             statusDot.ForeColor = Theme.TextFaint;
             statusDot.AutoSize = true;
-            statusDot.Location = new Point(20, 11);
+            statusDot.Location = new Point(20, 25);
             bottomBar.Controls.Add(statusDot);
 
             statusLabel.Text = "Not connected";
@@ -356,25 +381,23 @@ namespace LumaPresence
             statusLabel.ForeColor = Theme.TextSecondary;
             statusLabel.AutoSize = false;
             statusLabel.AutoEllipsis = true;
-            statusLabel.Location = new Point(42, 13);
+            statusLabel.AccessibleName = "Connection status";
+            statusLabel.Location = new Point(40, 23);
             statusLabel.Height = 22;
-            statusLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             bottomBar.Controls.Add(statusLabel);
 
             connectButton.Text = "Connect";
             connectButton.Kind = DsButtonKind.Success;
-            connectButton.Size = new Size(150, 38);
-            connectButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            connectButton.Size = new Size(132, 38);
             connectButton.Click += delegate { ToggleConnection(); };
-            Tips.Set(connectButton, "Start or stop sending your presence to Discord.");
+            Tips.Set(connectButton, "Start or stop sending your presence to Discord (Ctrl+Enter toggles the update).");
             bottomBar.Controls.Add(connectButton);
 
             updateButton.Text = "Update presence";
             updateButton.Kind = DsButtonKind.Primary;
-            updateButton.Size = new Size(170, 38);
-            updateButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            updateButton.Size = new Size(152, 38);
             updateButton.Click += delegate { PushPresence(true); };
-            Tips.Set(updateButton, "Send the current fields to Discord straight away.");
+            Tips.Set(updateButton, "Send the current fields to Discord straight away (Ctrl+Enter).");
             bottomBar.Controls.Add(updateButton);
 
             bottomBar.Resize += delegate { LayoutBottomBar(); };
@@ -383,9 +406,12 @@ namespace LumaPresence
 
         private void LayoutBottomBar()
         {
-            statusLabel.Width = Math.Max(40, bottomBar.Width - 62);
-            connectButton.Location = new Point(bottomBar.Width - connectButton.Width - 20, 42);
-            updateButton.Location = new Point(connectButton.Left - updateButton.Width - 10, 42);
+            int right = bottomBar.ClientSize.Width - 18;
+            int top = Math.Max(8, (bottomBar.ClientSize.Height - connectButton.Height) / 2);
+            connectButton.Location = new Point(Math.Max(0, right - connectButton.Width), top);
+            updateButton.Location = new Point(Math.Max(0, connectButton.Left - updateButton.Width - 8), top);
+            statusLabel.Location = new Point(40, top + 8);
+            statusLabel.Width = Math.Max(20, updateButton.Left - 52);
         }
 
         private void BuildPreview()
@@ -403,7 +429,7 @@ namespace LumaPresence
             preview.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             previewPanel.Controls.Add(preview);
 
-            previewNote.Text = "This is roughly how your activity appears on your Discord profile. Buttons are never shown to you, only to other people.";
+            previewNote.Text = "How your activity looks on your Discord profile. Buttons are visible only to other people.";
             previewNote.Font = Theme.FontSmall;
             previewNote.ForeColor = Theme.TextMuted;
             previewNote.Location = new Point(16, 266);
@@ -856,8 +882,29 @@ namespace LumaPresence
             presetList.DrawMode = DrawMode.OwnerDrawFixed;
             presetList.ItemHeight = 28;
             presetList.DrawItem += DrawPresetItem;
-            presetList.SelectedIndexChanged += delegate { SyncSelectedColourTag(); };
+            presetList.SelectedIndexChanged += delegate
+            {
+                SyncSelectedColourTag();
+
+                PresenceProfile chosen = SelectedPreset();
+                if (!loading && chosen != null && presetNameBox != null)
+                    presetNameBox.Text = chosen.Name;
+            };
             presetList.DoubleClick += delegate { ApplySelectedPreset(); };
+            presetList.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    ApplySelectedPreset();
+                }
+                else if (e.KeyCode == Keys.Delete)
+                {
+                    e.Handled = true;
+                    DeleteSelectedPreset();
+                }
+            };
             page.Controls.Add(presetList);
 
             FieldStack lower = new FieldStack(page, stack.Bottom + 234, 30, ContentWidth);
@@ -948,10 +995,11 @@ namespace LumaPresence
             rememberLastConfig = stack.Toggle("Remember my last setup", "Reopens the app exactly as you left it, including the window size and the page you were on.", "");
 
             stack.Space(6);
-            stack.Heading("Updates", "Checks GitHub Releases and downloads the installer or portable package you publish.");
+            stack.Heading("Updates", "Checks GitHub Releases, downloads the right package for this copy and updates the app automatically.");
             checkForUpdatesToggle = stack.Toggle("Check for updates at startup", "Runs a quiet update check after the window opens.", "No background service is installed.");
+            autoInstallUpdatesToggle = stack.Toggle("Install updates automatically", "Downloads a new version in the background, then restarts LumaPresence when it is ready.", "Portable copies update in place. Installed copies run the setup silently.");
             prereleaseToggle = stack.Toggle("Include preview releases", "Also offers GitHub prereleases.", "Leave off for stable releases only.");
-            updateRepositoryBox = stack.TextBox("GitHub repository", "owner/repository", "The public repository used for update checks, for example kitazilla/LumaPresence.", 120);
+            updateRepositoryBox = stack.TextBox("GitHub repository", "owner/repository", "The public repository used for update checks, for example friendcodes/LumaPresence.", 120);
             DsButton checkNow = stack.Button("Check for updates", DsButtonKind.Secondary, 200, "Checks GitHub Releases now.");
             checkNow.Click += delegate { CheckForUpdates(true); };
 
@@ -980,14 +1028,19 @@ namespace LumaPresence
             stack.Space(6);
             stack.Heading("Branding", "Customise the displayed app and publisher names. The About menu always stays available.");
             appNameBox = stack.TextBox("Application name", BrandDefaults.AppName, "Shown in the title bar, sidebar and notification area.", 48);
-            publisherNameBox = stack.TextBox("Publisher / username", BrandDefaults.PublisherName, "Shown as the optional credit line. Defaults to kitazilla on first install.", 48);
+            publisherNameBox = stack.TextBox("Publisher / username", BrandDefaults.PublisherName, "Shown as the optional credit line. Defaults to friendcodes on first install.", 48);
             showPublisherCredit = stack.Toggle("Show publisher credit", "Turn this off to hide the publisher line while keeping About, version, licence and open-source notices.", "");
 
             stack.Space(6);
-            stack.Heading("Appearance", "Choose a built-in theme. Appearance changes apply after restarting LumaPresence.");
-            themeBox = stack.Combo("Theme", "Midnight is the default. Light and high-contrast improve accessibility.", new object[] { "Midnight", "Graphite", "Light", "High contrast" });
+            stack.Heading("Appearance", "Choose a built-in theme, an accent and a text size. Use Apply and restart to see the change.");
+            themeBox = stack.Combo("Theme", "Midnight is the default. Light and high contrast improve readability.", new object[] { "Midnight", "Graphite", "Light", "High contrast" });
+            accentPresetBox = stack.Combo("Accent preset", "Pick a ready made accent colour, or choose Custom and type your own hex value below.", new object[] { "Custom", "Blurple", "Teal", "Green", "Amber", "Rose", "Purple" });
             accentBox = stack.TextBox("Accent colour", "#5865F2", "A six-digit hex colour such as #2783DE.", 7);
-            uiScaleBox = stack.Combo("UI scale", "Scales typography while Windows DPI scaling handles layout.", new object[] { "85%", "100%", "110%", "125%", "150%" });
+            uiScaleBox = stack.Combo("UI scale", "Scales typography while Windows DPI handling looks after layout. Affects screen readers and low vision users.", new object[] { "85%", "100%", "110%", "125%", "150%" });
+
+            DsButton applyAppearance = stack.Button("Apply appearance and restart", DsButtonKind.Primary, 260, "Saves everything and restarts LumaPresence so the theme, accent and text size take effect.");
+            applyAppearance.Icon = Ico.Refresh;
+            applyAppearance.Click += delegate { RestartToApplyAppearance(); };
 
             stack.Space(6);
             stack.Heading("Web import", "Decide what an imported result fills in. Placeholders: {title}, {subtitle}, {year}, {rating}, {kind}, {source}, {url}.");
@@ -1029,6 +1082,7 @@ namespace LumaPresence
             rememberLastConfig.CheckedChanged += OnOptionChanged;
             simpleModeToggle.CheckedChanged += OnOptionChanged;
             checkForUpdatesToggle.CheckedChanged += OnOptionChanged;
+            autoInstallUpdatesToggle.CheckedChanged += OnOptionChanged;
             prereleaseToggle.CheckedChanged += OnOptionChanged;
             updateRepositoryBox.TextChanged += OnOptionChanged;
             autoSuggestToggle.CheckedChanged += OnOptionChanged;
@@ -1044,6 +1098,7 @@ namespace LumaPresence
             templateButton.TextChanged += OnOptionChanged;
             tmdbKeyBox.TextChanged += OnOptionChanged;
             themeBox.SelectedIndexChanged += OnOptionChanged;
+            accentPresetBox.SelectedIndexChanged += OnAccentPresetChanged;
             accentBox.TextChanged += OnOptionChanged;
             uiScaleBox.SelectedIndexChanged += OnOptionChanged;
             autofillEnabled.CheckedChanged += OnOptionChanged;
@@ -1054,6 +1109,13 @@ namespace LumaPresence
 
         private void ShowPage(int index)
         {
+            if (index < 0 || index >= pages.Count)
+                return;
+
+            // Simple mode hides the advanced pages, so any request for one opens Presence instead.
+            if (AppState.Options.SimpleMode && index >= 1 && index <= 4)
+                index = 0;
+
             for (int i = 0; i < pages.Count; i++)
                 pages[i].Visible = i == index;
 
@@ -1065,6 +1127,86 @@ namespace LumaPresence
 
             if (index == 5)
                 RefreshPresetList();
+        }
+
+        private void CyclePage(int step)
+        {
+            int current = 0;
+
+            for (int i = 0; i < navButtons.Count; i++)
+            {
+                if (navButtons[i].Active)
+                {
+                    current = i;
+                    break;
+                }
+            }
+
+            for (int attempt = 0; attempt < navButtons.Count; attempt++)
+            {
+                current = (current + step + navButtons.Count) % navButtons.Count;
+
+                if (navButtons[current].Visible)
+                {
+                    ShowPage(current);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Keyboard shortcuts: F1 help, Ctrl+Tab pages, Ctrl+1..7 pages, Ctrl+S save preset, Ctrl+Enter push.</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F1)
+            {
+                using (HelpForm form = new HelpForm())
+                    form.ShowDialog(this);
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.S))
+            {
+                QuickSavePreset();
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.Enter))
+            {
+                if (service.Status == RpcStatus.Connected)
+                    PushPresence(true);
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.Tab))
+            {
+                CyclePage(1);
+                return true;
+            }
+
+            if (keyData == (Keys.Control | Keys.Shift | Keys.Tab))
+            {
+                CyclePage(-1);
+                return true;
+            }
+
+            if ((keyData & Keys.Control) == Keys.Control && (keyData & Keys.Alt) == 0)
+            {
+                Keys code = keyData & Keys.KeyCode;
+
+                if (code >= Keys.D1 && code <= Keys.D7)
+                {
+                    ShowPage((int)(code - Keys.D1));
+                    return true;
+                }
+
+                if (code >= Keys.NumPad1 && code <= Keys.NumPad7)
+                {
+                    ShowPage((int)(code - Keys.NumPad1));
+                    return true;
+                }
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         // ------------------------------------------------------------------
@@ -1089,6 +1231,7 @@ namespace LumaPresence
             rememberLastConfig.SetSilently(o.RememberLastConfig);
             simpleModeToggle.SetSilently(o.SimpleMode);
             checkForUpdatesToggle.SetSilently(o.CheckForUpdates);
+            autoInstallUpdatesToggle.SetSilently(o.AutoInstallUpdates);
             prereleaseToggle.SetSilently(o.IncludePrereleases);
             updateRepositoryBox.Text = o.UpdateRepository;
             autoSuggestToggle.SetSilently(o.AutoSuggest);
@@ -1096,6 +1239,7 @@ namespace LumaPresence
             suggestSourceBox.SelectedIndex = Clamp(o.SuggestSource, 0, suggestSourceBox.Items.Count - 1);
             themeBox.SelectedIndex = Math.Max(0, themeBox.FindStringExact(o.ThemeName));
             accentBox.Text = o.AccentColor;
+            accentPresetBox.SelectedIndex = AccentPresetIndexFor(o.AccentColor);
             int[] scales = { 85, 100, 110, 125, 150 };
             uiScaleBox.SelectedIndex = Array.IndexOf(scales, o.UiScale);
             if (uiScaleBox.SelectedIndex < 0) uiScaleBox.SelectedIndex = 1;
@@ -1230,6 +1374,7 @@ namespace LumaPresence
             o.RememberLastConfig = rememberLastConfig.Checked;
             o.SimpleMode = simpleModeToggle.Checked;
             o.CheckForUpdates = checkForUpdatesToggle.Checked;
+            o.AutoInstallUpdates = autoInstallUpdatesToggle.Checked;
             o.IncludePrereleases = prereleaseToggle.Checked;
             o.UpdateRepository = updateRepositoryBox.Text.Trim();
             o.AutoSuggest = autoSuggestToggle.Checked;
@@ -1237,6 +1382,9 @@ namespace LumaPresence
             o.SuggestFillLinks = suggestFillLinks.Checked;
             o.ThemeName = themeBox.SelectedItem == null ? "Midnight" : themeBox.SelectedItem.ToString();
             o.AccentColor = accentBox.Text.Trim();
+            int accentPreset = AccentPresetIndexFor(o.AccentColor);
+            if (accentPresetBox.SelectedIndex != accentPreset)
+                accentPresetBox.SelectedIndex = accentPreset;
             int[] scales = { 85, 100, 110, 125, 150 };
             o.UiScale = scales[Clamp(uiScaleBox.SelectedIndex, 0, scales.Length - 1)];
             o.AutofillEnabled = autofillEnabled.Checked;
@@ -1259,9 +1407,63 @@ namespace LumaPresence
             ApplySimpleMode();
 
             ApplyStartupRegistry(o.StartWithWindows);
-            clockTimer.Interval = o.LowCpuMode ? 3000 : 1000;
 
+            int idleInterval = o.LowCpuMode ? 5000 : 1000;
+            if (clockTimer.Interval != idleInterval)
+                clockTimer.Interval = idleInterval;
+
+            ScheduleSave();
+        }
+
+        private void OnAccentPresetChanged(object sender, EventArgs e)
+        {
+            if (loading || accentPresetBox == null || accentBox == null)
+                return;
+
+            int index = accentPresetBox.SelectedIndex;
+            if (index <= 0 || index >= AccentPresetHex.Length)
+                return;
+
+            string hex = AccentPresetHex[index];
+            if (!string.Equals(accentBox.Text.Trim(), hex, StringComparison.OrdinalIgnoreCase))
+                accentBox.Text = hex;
+        }
+
+        private static int AccentPresetIndexFor(string hex)
+        {
+            string value = (hex ?? "").Trim();
+
+            for (int i = 1; i < AccentPresetHex.Length; i++)
+            {
+                if (string.Equals(AccentPresetHex[i], value, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+
+            return 0;
+        }
+
+        /// <summary>Restarts the app so a new theme, accent or text size takes effect.</summary>
+        private void RestartToApplyAppearance()
+        {
+            if (MessageBox.Show(this, "Save your settings and restart LumaPresence now?", "Apply appearance",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            CollectFields();
+            RememberWindow();
             AppState.Save();
+            reallyClose = true;
+
+            try
+            {
+                Application.Restart();
+            }
+            catch
+            {
+                MessageBox.Show(this, "Close and open LumaPresence again to see the new appearance.", "Apply appearance",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                reallyClose = false;
+            }
         }
 
         private void OnOptionChanged(object sender, EventArgs e)
@@ -1278,7 +1480,28 @@ namespace LumaPresence
                 return;
 
             CollectFields();
-            UpdatePreview();
+            ScheduleSave();
+            SchedulePreview();
+        }
+
+        /// <summary>Writes the settings file once the user stops changing things.</summary>
+        private void ScheduleSave()
+        {
+            if (loading || IsDisposed)
+                return;
+
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
+
+        /// <summary>Redraws the preview at a calm pace while typing.</summary>
+        private void SchedulePreview()
+        {
+            if (!AppState.Options.LivePreview || IsDisposed)
+                return;
+
+            previewTimer.Stop();
+            previewTimer.Start();
         }
 
         private static int Clamp(int value, int min, int max)
@@ -1384,6 +1607,7 @@ namespace LumaPresence
                 return;
 
             PresenceProfile p = AppState.Current;
+            lastClockText = BuildElapsedText(p);
 
             string[] headers = { "PLAYING A GAME", "", "LISTENING TO", "WATCHING", "", "COMPETING IN" };
             int type = Clamp(p.ActivityType, 0, 5);
@@ -1473,7 +1697,12 @@ namespace LumaPresence
             if (AppState.Current.Timestamp == (int)TimestampMode.None)
                 return;
 
-            preview.ElapsedText = BuildElapsedText(AppState.Current);
+            string text = BuildElapsedText(AppState.Current);
+            if (text == lastClockText)
+                return;
+
+            lastClockText = text;
+            preview.ElapsedText = text;
             preview.Invalidate();
         }
 
@@ -1532,7 +1761,7 @@ namespace LumaPresence
                     break;
             }
 
-            statusLabel.Text = service.StatusMessage;
+            statusLabel.Text = string.IsNullOrEmpty(statusOverride) ? service.StatusMessage : statusOverride;
             updateButton.Enabled = service.Status == RpcStatus.Connected;
             SetTrayTooltip(Program.DisplayName + " - " + service.StatusMessage);
         }
@@ -1898,10 +2127,22 @@ namespace LumaPresence
                     if (key == null)
                         return;
 
+                    string wanted = "\"" + Application.ExecutablePath + "\"";
+                    object current = key.GetValue(RunValue);
+
                     if (enabled)
-                        key.SetValue(RunValue, "\"" + Application.ExecutablePath + "\"");
-                    else if (key.GetValue(RunValue) != null)
+                    {
+                        if (!string.Equals(current as string, wanted, StringComparison.Ordinal))
+                            key.SetValue(RunValue, wanted);
+                    }
+                    else if (current != null)
+                    {
                         key.DeleteValue(RunValue, false);
+                    }
+
+                    // Remove the entry left by older builds with the old author name.
+                    if (key.GetValue(AppState.LegacyRunValue) != null)
+                        key.DeleteValue(AppState.LegacyRunValue, false);
                 }
             }
             catch
@@ -1978,15 +2219,15 @@ namespace LumaPresence
                 {
                     Hide();
                     ShowInTaskbar = false;
+                    clockTimer.Stop();
                 }
             }
 
             // There is always an application to connect with: yours, or the built in one.
+            // Connecting quietly at startup keeps launch instant. If Discord is not open yet, the
+            // reconnect timer keeps trying and connects as soon as Discord starts.
             if (AppState.Options.AutoConnect)
-            {
-                if (LocalDiscord.AnyClientRunning()) service.Connect(AppState.EffectiveApplicationId, AppState.Options.Pipe);
-                else using (DiscordPromptForm prompt = new DiscordPromptForm()) { if (prompt.ShowDialog(this) == DialogResult.OK) service.Connect(AppState.EffectiveApplicationId, AppState.Options.Pipe); }
-            }
+                service.Connect(AppState.EffectiveApplicationId, AppState.Options.Pipe);
 
         }
 
@@ -1996,7 +2237,7 @@ namespace LumaPresence
             if (navButtons.Count < 7) return;
             bool simple = AppState.Options.SimpleMode;
             for (int i = 1; i <= 4; i++) navButtons[i].Visible = !simple;
-            int nextTop = 84;
+            int nextTop = 88;
             foreach (DsButton button in navButtons)
             {
                 if (!button.Visible) continue;
@@ -2008,53 +2249,201 @@ namespace LumaPresence
                 int visiblePage = pages.FindIndex(delegate(Panel panel) { return panel.Visible; });
                 if (visiblePage >= 1 && visiblePage <= 4) ShowPage(0);
             }
+            if (simpleButton != null)
+                simpleButton.Text = simple ? "Simple mode: on" : "Simple mode";
             if (simpleModeToggle != null) simpleModeToggle.SetSilently(simple);
         }
 
-        private void BeginUpdateCheck()
-        {
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate
-            {
-                ReleaseInfo release = null;
-                try { release = UpdateService.Check(AppState.Options.UpdateRepository, AppState.Options.IncludePrereleases); }
-                catch { return; }
-                if (release == null || IsDisposed || !IsHandleCreated) return;
-                try
-                {
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        DialogResult answer = MessageBox.Show(this, "LumaPresence " + release.Version + " is available. Open the release page?", "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-                        if (answer == DialogResult.Yes) Net.OpenInBrowser(release.PageUrl);
-                    });
-                }
-                catch { }
-            });
-        }
-
-        private void CheckForUpdates(bool showCurrent)
+        private void RunOnUi(MethodInvoker action)
         {
             try
             {
-                ReleaseInfo release = UpdateService.Check(AppState.Options.UpdateRepository, AppState.Options.IncludePrereleases);
-                if (release == null)
-                {
-                    if (showCurrent) MessageBox.Show(this, "LumaPresence " + Program.VersionText + " is up to date.", "Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (IsDisposed)
                     return;
+
+                if (InvokeRequired)
+                {
+                    if (IsHandleCreated)
+                        BeginInvoke(action);
                 }
-                DialogResult answer = MessageBox.Show(this, "LumaPresence " + release.Version + " is available. Download it now?", "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-                if (answer != DialogResult.Yes) return;
-                if (string.IsNullOrEmpty(release.DownloadUrl)) { Net.OpenInBrowser(release.PageUrl); return; }
-                Cursor previous = Cursor; Cursor = Cursors.WaitCursor;
-                string path;
-                try { path = UpdateService.Download(release); }
-                finally { Cursor = previous; }
-                if (MessageBox.Show(this, "The update was downloaded to:\r\n\r\n" + path + "\r\n\r\nOpen it now?", "Update downloaded", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
-                    UpdateService.OpenDownloadedFile(path);
+                else
+                {
+                    action();
+                }
             }
-            catch (Exception ex)
+            catch
             {
-                if (showCurrent) MessageBox.Show(this, ex.Message, "Could not check for updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                // The window closed while the work was running.
             }
+        }
+
+        /// <summary>Quiet check after the window opens. Updates install automatically when enabled.</summary>
+        private void BeginUpdateCheck()
+        {
+            if (updateBusy || applyingUpdate)
+                return;
+
+            updateBusy = true;
+            string repository = AppState.Options.UpdateRepository;
+            bool includePrereleases = AppState.Options.IncludePrereleases;
+            bool autoInstall = AppState.Options.AutoInstallUpdates;
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                ReleaseInfo release = null;
+                try { release = UpdateService.Check(repository, includePrereleases); }
+                catch { release = null; }
+
+                RunOnUi(delegate
+                {
+                    updateBusy = false;
+
+                    if (release == null || IsDisposed || applyingUpdate)
+                        return;
+
+                    if (autoInstall)
+                    {
+                        StartUpdate(release, true);
+                        return;
+                    }
+
+                    if (updateNoticeShown)
+                        return;
+
+                    updateNoticeShown = true;
+                    DialogResult answer = MessageBox.Show(this,
+                        Program.DisplayName + " " + release.Version + " is available. Open the release page?",
+                        "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (answer == DialogResult.Yes)
+                        Net.OpenInBrowser(release.PageUrl);
+                });
+            });
+        }
+
+        /// <summary>Manual update check from Settings. Runs off the UI thread so the window never freezes.</summary>
+        private void CheckForUpdates(bool showCurrent)
+        {
+            if (updateBusy || applyingUpdate)
+                return;
+
+            updateBusy = true;
+            statusOverride = "Checking for updates...";
+            RefreshStatus();
+
+            string repository = AppState.Options.UpdateRepository;
+            bool includePrereleases = AppState.Options.IncludePrereleases;
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                ReleaseInfo release = null;
+                string error = null;
+                try { release = UpdateService.Check(repository, includePrereleases); }
+                catch (Exception ex) { error = ex.Message; }
+
+                RunOnUi(delegate
+                {
+                    updateBusy = false;
+                    statusOverride = "";
+                    RefreshStatus();
+
+                    if (IsDisposed)
+                        return;
+
+                    if (error != null)
+                    {
+                        if (showCurrent)
+                            MessageBox.Show(this, error, "Could not check for updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    if (release == null)
+                    {
+                        if (showCurrent)
+                            MessageBox.Show(this, Program.DisplayName + " " + Program.VersionText + " is up to date.", "Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
+                    DialogResult answer = MessageBox.Show(this,
+                        Program.DisplayName + " " + release.Version + " is available. Download and install it now?",
+                        "Update available", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                    if (answer == DialogResult.Yes)
+                        StartUpdate(release, false);
+                });
+            });
+        }
+
+        /// <summary>Downloads an update in the background, then installs it and restarts the app.</summary>
+        private void StartUpdate(ReleaseInfo release, bool automatic)
+        {
+            if (updateBusy || applyingUpdate)
+                return;
+
+            updateBusy = true;
+            statusOverride = "Downloading " + Program.DisplayName + " " + release.Version + "...";
+            RefreshStatus();
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                UpdateDownload download = null;
+                string error = null;
+                try { download = UpdateService.Download(release); }
+                catch (Exception ex) { error = ex.Message; }
+
+                RunOnUi(delegate
+                {
+                    updateBusy = false;
+                    statusOverride = "";
+                    RefreshStatus();
+
+                    if (IsDisposed || applyingUpdate)
+                        return;
+
+                    if (error != null || download == null)
+                    {
+                        string text = error ?? "The update could not be downloaded.";
+                        if (automatic)
+                            SetTrayTooltip(Program.DisplayName + " - update failed");
+                        else
+                            MessageBox.Show(this, text, "Update did not finish", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    InstallUpdate(download);
+                });
+            });
+        }
+
+        private void InstallUpdate(UpdateDownload download)
+        {
+            if (applyingUpdate)
+                return;
+
+            applyingUpdate = true;
+            CollectFields();
+            RememberWindow();
+            AppState.Save();
+
+            try { service.Stop(); } catch { }
+            clockTimer.Stop();
+            previewTimer.Stop();
+            saveTimer.Stop();
+
+            string error = UpdateService.Apply(download.Path, download.UseInstaller);
+
+            if (error != null)
+            {
+                applyingUpdate = false;
+                RefreshStatus();
+                MessageBox.Show(this,
+                    "The update could not start: " + error + Environment.NewLine + Environment.NewLine
+                    + "You can download it from https://github.com/" + BrandDefaults.Repository + "/releases",
+                    "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // The helper script waits for this process to exit, then installs and restarts it.
+            reallyClose = true;
+            Close();
         }
 
         private void ApplySelectedColourTag()
@@ -2143,20 +2532,31 @@ namespace LumaPresence
         private void ApplyResponsiveLayout()
         {
             if (shellLayout == null || shellLayout.ColumnStyles.Count < 3) return;
-            bool compact = ClientSize.Width < 980;
-            shellLayout.ColumnStyles[0].Width = compact ? 210 : 228;
-            shellLayout.ColumnStyles[2].Width = compact ? 0 : 300;
+            bool compact = ClientSize.Width < 1000;
+            int sidebarWidth = compact ? 208 : 224;
+            int previewWidth = compact ? 0 : 296;
+
+            if ((int)shellLayout.ColumnStyles[0].Width == sidebarWidth
+                && (int)shellLayout.ColumnStyles[2].Width == previewWidth
+                && previewPanel.Visible == !compact)
+                return;
+
+            shellLayout.ColumnStyles[0].Width = sidebarWidth;
+            shellLayout.ColumnStyles[2].Width = previewWidth;
             previewPanel.Visible = !compact;
+            LayoutBottomBar();
         }
 
         private void OnFormResize(object sender, EventArgs e)
         {
             ApplyResponsiveLayout();
+
             if (WindowState != FormWindowState.Minimized || !AppState.Options.MinimiseToTray)
                 return;
 
             Hide();
             ShowInTaskbar = false;
+            clockTimer.Stop();
         }
 
         private void RestoreFromTray()
@@ -2165,11 +2565,24 @@ namespace LumaPresence
             ShowInTaskbar = true;
             WindowState = FormWindowState.Normal;
             Activate();
+            clockTimer.Start();
             UpdatePreview();
         }
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            if (applyingUpdate)
+            {
+                // The update helper is already waiting for this process to exit.
+                clockTimer.Stop();
+                saveTimer.Stop();
+                previewTimer.Stop();
+                tray.Visible = false;
+                tray.Dispose();
+                service.Dispose();
+                return;
+            }
+
             CollectFields();
             RememberWindow();
             AppState.Save();
@@ -2179,14 +2592,22 @@ namespace LumaPresence
                 e.Cancel = true;
                 Hide();
                 ShowInTaskbar = false;
+                clockTimer.Stop();
 
-                tray.BalloonTipTitle = Program.DisplayName + " is still running";
-                tray.BalloonTipText = "Your presence stays live. Right click this icon and choose Exit to quit.";
-                tray.ShowBalloonTip(2500);
+                if (!trayHintShown)
+                {
+                    trayHintShown = true;
+                    tray.BalloonTipTitle = Program.DisplayName + " is still running";
+                    tray.BalloonTipText = "Your presence stays live. Right click this icon and choose Exit to quit.";
+                    tray.ShowBalloonTip(2500);
+                }
+
                 return;
             }
 
             clockTimer.Stop();
+            saveTimer.Stop();
+            previewTimer.Stop();
             tray.Visible = false;
             tray.Dispose();
             service.Dispose();

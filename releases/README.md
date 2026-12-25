@@ -1,8 +1,10 @@
 # Bundled release files
 
-This folder contains the source and documentation snapshots for LumaPresence 1.0.0. The GitHub release workflow builds the Windows portable package and installer when a `v*` tag is pushed. Published binary names follow the patterns expected by the in-app updater:
+This folder holds release metadata for LumaPresence. The GitHub release workflow builds the Windows portable package and installer when a `v*` tag is pushed to `friendcodes/LumaPresence`. Published binary names follow the patterns expected by the automatic updater:
 
-- `LumaPresence-v1.0.0-portable.zip`
-- `LumaPresence-v1.0.0-setup.exe`
+- `LumaPresence-v1.1.0-portable.zip`
+- `LumaPresence-v1.1.0-setup.exe`
+- `LumaPresence-v1.1.0-setup.exe.sha256`
+- `LumaPresence-v1.1.0-portable.zip.sha256`
 
-Use `SHA256SUMS.txt` to verify the bundled snapshots.
+The updater checks the published SHA-256 file before it installs an update.

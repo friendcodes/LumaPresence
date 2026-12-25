@@ -5,27 +5,20 @@ using System.Text;
 
 namespace LumaPresence
 {
-    /// <summary>Small, dependency free HTTP helper used by the metadata import and the image cache.</summary>
+    /// <summary>Small, dependency free HTTP helper used by metadata import, update checks and the image cache.</summary>
     internal static class Net
     {
-        public const string UserAgent = "LumaPresence/2.5 (local desktop application)";
+        public const string UserAgent = "LumaPresence/" + Program.VersionText + " (local desktop application)";
 
         static Net()
         {
             try
             {
-                // Several of the catalogues are TLS 1.2 only.
-                ServicePointManager.SecurityProtocol =
-                    SecurityProtocolType.Tls12 | (SecurityProtocolType)3072 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
-            }
-            catch
-            {
-                // Older frameworks may not know every value; the default is then used.
-            }
+                // Only modern TLS. Older protocol versions are not needed by any catalogue.
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
 
-            try
-            {
-                ServicePointManager.DefaultConnectionLimit = 8;
+                // Keep the connection pool small so idle sockets do not pile up.
+                ServicePointManager.DefaultConnectionLimit = 4;
                 ServicePointManager.Expect100Continue = false;
             }
             catch
@@ -41,13 +34,13 @@ namespace LumaPresence
 
         public static string GetString(string url)
         {
-            HttpWebRequest request = CreateRequest(url, "GET");
+            HttpWebRequest request = CreateRequest(url, "GET", 10000);
             return ReadResponse(request);
         }
 
         public static string PostJson(string url, string json)
         {
-            HttpWebRequest request = CreateRequest(url, "POST");
+            HttpWebRequest request = CreateRequest(url, "POST", 10000);
             request.ContentType = "application/json";
 
             byte[] payload = Encoding.UTF8.GetBytes(json == null ? "" : json);
@@ -61,7 +54,13 @@ namespace LumaPresence
 
         public static byte[] GetBytes(string url)
         {
-            HttpWebRequest request = CreateRequest(url, "GET");
+            return GetBytes(url, 1024 * 1024, 10000);
+        }
+
+        /// <summary>Downloads a small file with a hard size limit, so a huge reply cannot exhaust memory.</summary>
+        public static byte[] GetBytes(string url, int maxBytes, int timeoutMs)
+        {
+            HttpWebRequest request = CreateRequest(url, "GET", timeoutMs);
 
             using (WebResponse response = request.GetResponse())
             using (Stream stream = response.GetResponseStream())
@@ -72,24 +71,32 @@ namespace LumaPresence
 
                 byte[] chunk = new byte[8192];
                 int read;
+                int total = 0;
 
                 while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+                {
+                    total += read;
+
+                    if (total > maxBytes)
+                        throw new IOException("The download was too large.");
+
                     buffer.Write(chunk, 0, read);
+                }
 
                 return buffer.ToArray();
             }
         }
 
-        private static HttpWebRequest CreateRequest(string url, string method)
+        private static HttpWebRequest CreateRequest(string url, string method, int timeoutMs)
         {
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = method;
             request.UserAgent = UserAgent;
             request.Accept = "application/json, text/plain, image/*, */*";
-            request.Timeout = 15000;
-            request.ReadWriteTimeout = 15000;
+            request.Timeout = timeoutMs;
+            request.ReadWriteTimeout = timeoutMs;
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            request.KeepAlive = true;
+            request.KeepAlive = false;
 
             return request;
         }

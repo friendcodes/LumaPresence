@@ -1,6 +1,6 @@
-# LumaPresence (by kitazilla)
+# LumaPresence (by friendcodes)
 
-LumaPresence is a flexible Discord Rich Presence studio for Windows. It gives people a practical way to build, preview, save and switch rich presence profiles without editing configuration files by hand.
+LumaPresence is a lightweight Discord Rich Presence studio for Windows. It gives people a practical way to build, preview, save and switch rich presence profiles without editing configuration files by hand.
 
 The app is local-first. Profiles and settings stay in the user's AppData folder, the source is readable C#, and the project builds against .NET Framework 4.8 with tools already included in Windows.
 
@@ -17,10 +17,11 @@ The app is local-first. Profiles and settings stay in the user's AppData folder,
 - Season, episode, edition, chapter, platform and device fields
 - Custom activity labels mapped to Discord's supported activity types
 - Midnight, Graphite, Light and High Contrast themes
-- Custom accent colour and interface scaling
+- Accent presets, custom accent colour and interface scaling
 - Import and export for shareable preset files
-- Start with Windows, tray support, automatic reconnect and low CPU mode
-- GitHub Releases update checks with stable and prerelease channels
+- Start with Windows, tray support, automatic reconnect and a low CPU mode
+- Automatic updates that download, verify and install a new version, then restart the app
+- Keyboard shortcuts and full keyboard navigation
 - Portable and installer packages created by GitHub Actions
 
 ## Simple mode
@@ -29,11 +30,24 @@ Simple mode keeps Presence, Presets and Settings visible and hides the advanced 
 
 ![Simple mode](docs/screenshots/simple-mode.png)
 
+## Keyboard shortcuts
+
+- `F1` opens Help
+- `Ctrl+1` to `Ctrl+7` opens a page
+- `Ctrl+Tab` and `Ctrl+Shift+Tab` move between pages
+- `Ctrl+S` saves the current setup as a preset
+- `Ctrl+Enter` sends the current presence to Discord
+- `Tab` moves through controls. `Enter` or `Space` presses the focused button or switch
+
 ## Requirements
 
 - Windows 10 or Windows 11
 - .NET Framework 4.8
 - Discord desktop, Discord PTB, Discord Canary or a compatible desktop client
+
+## Updates
+
+LumaPresence checks GitHub Releases for `friendcodes/LumaPresence` at startup. With "Install updates automatically" on, it downloads the matching package, checks its published checksum, replaces the files and starts again. Portable copies update in place. Installed copies run the setup silently. Turn the setting off if you prefer to be asked first.
 
 ## Build from source
 
@@ -45,7 +59,7 @@ Visual Studio 2022 can also open `LumaPresence.sln` and build the Release config
 
 ## Forks guidance
 
-Forks should change the default `UpdateRepository` value in `AppState.cs` or set it in the app before publishing releases.
+Forks should change the default `Repository` value in `BrandDefaults.cs` or set it in the app before publishing releases.
 
 ## Project structure
 
@@ -58,7 +72,7 @@ Forks should change the default `UpdateRepository` value in `AppState.cs` or set
 
 ## Data and privacy
 
-Settings and presets are stored in `%AppData%\LumaPresence-Kitazilla`. LumaPresence contacts Discord for Rich Presence, public catalogue services when search is used, and GitHub when update checks are enabled. It does not require a LumaPresence account.
+Settings and presets are stored in `%AppData%\LumaPresence-FriendCodes`. Existing settings from earlier builds are copied there on first run. LumaPresence contacts Discord for Rich Presence, public catalogue services when search is used, and GitHub when update checks are enabled. It does not require a LumaPresence account.
 
 ## Contributing
 

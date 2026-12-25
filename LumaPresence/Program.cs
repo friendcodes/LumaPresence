@@ -7,7 +7,7 @@ namespace LumaPresence
 {
     internal static class Program
     {
-        public const string VersionText = "1.0.0";
+        public const string VersionText = "1.1.0";
         public const string AppTitle = "LumaPresence";
 
         public static string DisplayName
@@ -26,7 +26,7 @@ namespace LumaPresence
         private static void Main()
         {
             bool createdNew;
-            singleInstance = new Mutex(true, "LumaPresence-Kitazilla-SingleInstance", out createdNew);
+            singleInstance = new Mutex(true, "LumaPresence-FriendCodes-SingleInstance", out createdNew);
 
             if (!createdNew)
             {

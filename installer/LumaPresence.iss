@@ -1,22 +1,26 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 
 #define MyAppName "LumaPresence"
-#define MyAppPublisher "kitazilla"
+#define MyAppPublisher "friendcodes"
 [Setup]
 AppId={{9A4F1C21-6E3B-4F0A-9C77-5B2D18E4A310}
 AppName={#MyAppName}
 AppVersion={#AppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://github.com/friendcodes/LumaPresence
+AppSupportURL=https://github.com/friendcodes/LumaPresence/issues
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir=..\dist
 OutputBaseFilename=LumaPresence-v{#AppVersion}-setup
-Compression=lzma2/ultra64
+Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 SetupIconFile=..\LumaPresence\Resources\favicon.ico
 Uninstallable=yes
@@ -25,7 +29,7 @@ UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\LumaPresence.exe
 CloseApplications=yes
 RestartApplications=no
-AppMutex=LumaPresence-Kitazilla-SingleInstance
+AppMutex=LumaPresence-FriendCodes-SingleInstance
 [Files]
 Source: "..\build\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]

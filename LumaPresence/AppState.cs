@@ -225,8 +225,9 @@ namespace LumaPresence
         public bool AutoApplyLastPreset = false;
         public bool SimpleMode = false;
         public bool CheckForUpdates = true;
+        public bool AutoInstallUpdates = true;
         public bool IncludePrereleases = false;
-        public string UpdateRepository = "kitazilla/LumaPresence";
+        public string UpdateRepository = BrandDefaults.Repository;
 
         // Remembering what you were doing last time
         public bool RememberLastConfig = true;
@@ -282,6 +283,7 @@ namespace LumaPresence
             d["autoApplyLastPreset"] = AutoApplyLastPreset;
             d["simpleMode"] = SimpleMode;
             d["checkForUpdates"] = CheckForUpdates;
+            d["autoInstallUpdates"] = AutoInstallUpdates;
             d["includePrereleases"] = IncludePrereleases;
             d["updateRepository"] = UpdateRepository;
             d["rememberLastConfig"] = RememberLastConfig;
@@ -338,6 +340,7 @@ namespace LumaPresence
             o.AutoApplyLastPreset = Json.Bool(d, "autoApplyLastPreset", o.AutoApplyLastPreset);
             o.SimpleMode = Json.Bool(d, "simpleMode", o.SimpleMode);
             o.CheckForUpdates = Json.Bool(d, "checkForUpdates", o.CheckForUpdates);
+            o.AutoInstallUpdates = Json.Bool(d, "autoInstallUpdates", o.AutoInstallUpdates);
             o.IncludePrereleases = Json.Bool(d, "includePrereleases", o.IncludePrereleases);
             o.UpdateRepository = Json.Str(d, "updateRepository", o.UpdateRepository);
             o.RememberLastConfig = Json.Bool(d, "rememberLastConfig", o.RememberLastConfig);
@@ -394,6 +397,9 @@ namespace LumaPresence
         /// </summary>
         public const string DefaultApplicationId = "896771305108553788";
 
+        /// <summary>Startup registry value used by builds that still carried the old author name.</summary>
+        public const string LegacyRunValue = "LumaPresence-Kitazilla";
+
         /// <summary>The ID actually used when connecting: yours if set, otherwise the built in one.</summary>
         public static string EffectiveApplicationId
         {
@@ -417,7 +423,7 @@ namespace LumaPresence
         {
             get
             {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LumaPresence-Kitazilla");
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LumaPresence-FriendCodes");
             }
         }
 
@@ -426,10 +432,37 @@ namespace LumaPresence
             get { return Path.Combine(FolderPath, "config.json"); }
         }
 
+        /// <summary>Copies settings from the old author folder once, so an update keeps every preset.</summary>
+        private static void MigrateLegacyFolder()
+        {
+            try
+            {
+                if (File.Exists(ConfigPath))
+                    return;
+
+                string legacy = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "LumaPresence-Kitazilla");
+                string oldConfig = Path.Combine(legacy, "config.json");
+
+                if (!File.Exists(oldConfig))
+                    return;
+
+                Directory.CreateDirectory(FolderPath);
+                File.Copy(oldConfig, ConfigPath, true);
+            }
+            catch
+            {
+                // Migration is a convenience; a fresh start is still fine.
+            }
+        }
+
         public static void Load()
         {
             try
             {
+                MigrateLegacyFolder();
+
                 if (!File.Exists(ConfigPath))
                 {
                     SeedStarterPresets();
@@ -447,6 +480,14 @@ namespace LumaPresence
 
                 Current = PresenceProfile.FromDictionary(Json.Obj(Json.Get(root, "current")));
                 Options = AppOptions.FromDictionary(Json.Obj(Json.Get(root, "options")));
+
+                // Upgrade settings saved by builds that still pointed at the old author name.
+                if (string.IsNullOrWhiteSpace(Options.UpdateRepository)
+                    || Options.UpdateRepository.IndexOf("kitazilla", StringComparison.OrdinalIgnoreCase) >= 0)
+                    Options.UpdateRepository = BrandDefaults.Repository;
+
+                if (string.Equals((Options.PublisherName ?? "").Trim(), "kitazilla", StringComparison.OrdinalIgnoreCase))
+                    Options.PublisherName = BrandDefaults.PublisherName;
 
                 Presets = new List<PresenceProfile>();
                 List<object> saved = Json.Arr(Json.Get(root, "presets"));
@@ -478,35 +519,55 @@ namespace LumaPresence
             catch { return null; }
         }
 
+        private static readonly object saveGate = new object();
+
         public static void Save()
         {
-            try
+            lock (saveGate)
             {
-                Directory.CreateDirectory(FolderPath);
+                try
+                {
+                    Directory.CreateDirectory(FolderPath);
 
-                Dictionary<string, object> root = new Dictionary<string, object>();
-                root["version"] = 2d;
-                root["current"] = Current.ToDictionary();
-                root["options"] = Options.ToDictionary();
+                    Dictionary<string, object> root = new Dictionary<string, object>();
+                    root["version"] = 3d;
+                    root["current"] = Current.ToDictionary();
+                    root["options"] = Options.ToDictionary();
 
-                List<object> presets = new List<object>();
-                foreach (PresenceProfile preset in Presets)
-                    presets.Add(preset.ToDictionary());
+                    List<object> presets = new List<object>();
+                    foreach (PresenceProfile preset in Presets)
+                        presets.Add(preset.ToDictionary());
 
-                root["presets"] = presets;
+                    root["presets"] = presets;
 
-                string json = Json.SerializePretty(root);
-                string temporary = ConfigPath + ".tmp";
-                string backup = ConfigPath + ".bak";
-                File.WriteAllText(temporary, json);
-                if (File.Exists(ConfigPath))
-                    File.Replace(temporary, ConfigPath, backup, true);
-                else
-                    File.Move(temporary, ConfigPath);
-            }
-            catch
-            {
-                // Saving is best effort; never crash the app over it.
+                    string json = Json.SerializePretty(root);
+                    string temporary = ConfigPath + ".tmp";
+                    string backup = ConfigPath + ".bak";
+                    System.Text.UTF8Encoding utf8 = new System.Text.UTF8Encoding(false);
+                    File.WriteAllText(temporary, json, utf8);
+
+                    if (File.Exists(ConfigPath))
+                    {
+                        try
+                        {
+                            File.Replace(temporary, ConfigPath, backup, true);
+                        }
+                        catch
+                        {
+                            // Some file systems and antivirus tools block File.Replace. Fall back to a copy.
+                            File.Copy(temporary, ConfigPath, true);
+                            File.Delete(temporary);
+                        }
+                    }
+                    else
+                    {
+                        File.Move(temporary, ConfigPath);
+                    }
+                }
+                catch
+                {
+                    // Saving is best effort; never crash the app over it.
+                }
             }
         }
 

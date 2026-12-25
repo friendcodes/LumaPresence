@@ -7,30 +7,30 @@ using System.Windows.Forms;
 namespace LumaPresence
 {
     /// <summary>
-    /// Discord-inspired dark palette, fonts and small painting helpers.
-    /// All colours are taken from Discord's own dark theme tokens.
+    /// Modern neutral palette, fonts and small painting helpers.
+    /// Colours are chosen for clear contrast in every theme, including light and high contrast.
     /// </summary>
     internal static class Theme
     {
         // Surfaces
-        public static Color Darkest = Color.FromArgb(0x1E, 0x1F, 0x22); // sidebar / inputs
-        public static Color Base = Color.FromArgb(0x31, 0x33, 0x38);    // main window
-        public static Color Card = Color.FromArgb(0x2B, 0x2D, 0x31);    // cards
-        public static Color CardHover = Color.FromArgb(0x35, 0x37, 0x3C);
-        public static Color Input = Color.FromArgb(0x1E, 0x1F, 0x22);
-        public static Color Border = Color.FromArgb(0x3F, 0x41, 0x47);
-        public static Color Elevated = Color.FromArgb(0x38, 0x3A, 0x40);
+        public static Color Darkest = Color.FromArgb(0x16, 0x17, 0x1B); // sidebar
+        public static Color Base = Color.FromArgb(0x1D, 0x1F, 0x24);    // main window
+        public static Color Card = Color.FromArgb(0x24, 0x26, 0x2C);    // cards
+        public static Color CardHover = Color.FromArgb(0x2D, 0x30, 0x38);
+        public static Color Input = Color.FromArgb(0x17, 0x18, 0x1C);
+        public static Color Border = Color.FromArgb(0x38, 0x3C, 0x45);
+        public static Color Elevated = Color.FromArgb(0x30, 0x34, 0x3C);
 
         // Text
-        public static Color TextPrimary = Color.FromArgb(0xF2, 0xF3, 0xF5);
-        public static Color TextSecondary = Color.FromArgb(0xB5, 0xBA, 0xC1);
-        public static Color TextMuted = Color.FromArgb(0x94, 0x9B, 0xA4);
-        public static Color TextFaint = Color.FromArgb(0x6D, 0x70, 0x77);
-        public static Color Link = Color.FromArgb(0x00, 0xA8, 0xFC);
+        public static Color TextPrimary = Color.FromArgb(0xF3, 0xF4, 0xF6);
+        public static Color TextSecondary = Color.FromArgb(0xC3, 0xC8, 0xD1);
+        public static Color TextMuted = Color.FromArgb(0xA0, 0xA7, 0xB3);
+        public static Color TextFaint = Color.FromArgb(0x7F, 0x87, 0x94);
+        public static Color Link = Color.FromArgb(0x4E, 0x9B, 0xFF);
 
         // Accents
         public static Color Blurple = Color.FromArgb(0x58, 0x65, 0xF2);
-        public static Color BlurpleHover = Color.FromArgb(0x47, 0x52, 0xC4);
+        public static Color BlurpleHover = Color.FromArgb(0x6B, 0x77, 0xF5);
         public static Color BlurpleDark = Color.FromArgb(0x45, 0x4F, 0xBF);
         public static Color Green = Color.FromArgb(0x23, 0xA5, 0x5A);
         public static Color GreenDark = Color.FromArgb(0x1E, 0x8A, 0x4B);
@@ -70,11 +70,16 @@ namespace LumaPresence
 
         public static void FillRounded(Graphics g, Rectangle bounds, int radius, Color color)
         {
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                return;
+
             using (GraphicsPath path = RoundedPath(bounds, radius))
             using (SolidBrush brush = new SolidBrush(color))
             {
+                SmoothingMode previous = g.SmoothingMode;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.FillPath(brush, path);
+                g.SmoothingMode = previous;
             }
         }
 
@@ -85,8 +90,10 @@ namespace LumaPresence
             using (GraphicsPath path = RoundedPath(inner, radius))
             using (Pen pen = new Pen(color, width))
             {
+                SmoothingMode previous = g.SmoothingMode;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.DrawPath(pen, path);
+                g.SmoothingMode = previous;
             }
         }
 
@@ -114,39 +121,79 @@ namespace LumaPresence
             string theme = string.IsNullOrEmpty(name) ? "Midnight" : name.Trim();
             IsDark = !string.Equals(theme, "Light", StringComparison.OrdinalIgnoreCase);
 
+            // Reset accents first so switching themes never carries values over.
+            Blurple = Color.FromArgb(0x58, 0x65, 0xF2);
+            BlurpleHover = Color.FromArgb(0x6B, 0x77, 0xF5);
+            BlurpleDark = Color.FromArgb(0x45, 0x4F, 0xBF);
+            Link = Color.FromArgb(0x4E, 0x9B, 0xFF);
+            Green = Color.FromArgb(0x23, 0xA5, 0x5A);
+            GreenDark = Color.FromArgb(0x1E, 0x8A, 0x4B);
+            Red = Color.FromArgb(0xDA, 0x37, 0x3C);
+            RedDark = Color.FromArgb(0xB4, 0x2C, 0x30);
+            Yellow = Color.FromArgb(0xF0, 0xB2, 0x32);
+
             if (string.Equals(theme, "Light", StringComparison.OrdinalIgnoreCase))
             {
-                Darkest = Color.FromArgb(0xF0, 0xEF, 0xED); Base = Color.White; Card = Color.FromArgb(0xF9, 0xF8, 0xF7);
-                CardHover = Color.FromArgb(0xEA, 0xE9, 0xE7); Input = Color.White; Border = Color.FromArgb(0xD6, 0xD4, 0xD1); Elevated = Color.FromArgb(0xF0, 0xEF, 0xED);
-                TextPrimary = Color.FromArgb(0x2C, 0x2C, 0x2B); TextSecondary = Color.FromArgb(0x58, 0x56, 0x52); TextMuted = Color.FromArgb(0x72, 0x70, 0x6B); TextFaint = Color.FromArgb(0x8A, 0x87, 0x81);
+                Darkest = Color.FromArgb(0xF1, 0xF2, 0xF5); Base = Color.White; Card = Color.FromArgb(0xF7, 0xF8, 0xFA); CardHover = Color.FromArgb(0xEC, 0xEE, 0xF2);
+                Input = Color.White; Border = Color.FromArgb(0xD3, 0xD7, 0xDE); Elevated = Color.FromArgb(0xEC, 0xEE, 0xF2);
+                TextPrimary = Color.FromArgb(0x1B, 0x1D, 0x21); TextSecondary = Color.FromArgb(0x43, 0x48, 0x51); TextMuted = Color.FromArgb(0x5B, 0x61, 0x6B); TextFaint = Color.FromArgb(0x73, 0x7A, 0x85);
+                Link = Color.FromArgb(0x1A, 0x65, 0xD1);
+                Green = Color.FromArgb(0x1C, 0x8A, 0x4C); GreenDark = Color.FromArgb(0x16, 0x70, 0x3D);
+                Red = Color.FromArgb(0xC9, 0x30, 0x2C); RedDark = Color.FromArgb(0xA5, 0x25, 0x22);
+                Yellow = Color.FromArgb(0xB7, 0x79, 0x1F);
             }
             else if (string.Equals(theme, "High contrast", StringComparison.OrdinalIgnoreCase))
             {
-                Darkest = Color.Black; Base = Color.Black; Card = Color.FromArgb(18,18,18); CardHover = Color.FromArgb(42,42,42);
-                Input = Color.Black; Border = Color.FromArgb(180,180,180); Elevated = Color.FromArgb(35,35,35);
-                TextPrimary = Color.White; TextSecondary = Color.White; TextMuted = Color.FromArgb(220,220,220); TextFaint = Color.FromArgb(190,190,190);
+                Darkest = Color.Black; Base = Color.Black; Card = Color.FromArgb(0x12, 0x12, 0x12); CardHover = Color.FromArgb(0x2A, 0x2A, 0x2A);
+                Input = Color.Black; Border = Color.FromArgb(0xB4, 0xB4, 0xB4); Elevated = Color.FromArgb(0x23, 0x23, 0x23);
+                TextPrimary = Color.White; TextSecondary = Color.White; TextMuted = Color.FromArgb(0xDC, 0xDC, 0xDC); TextFaint = Color.FromArgb(0xBE, 0xBE, 0xBE);
+                Yellow = Color.FromArgb(0xFF, 0xD2, 0x3E);
             }
             else if (string.Equals(theme, "Graphite", StringComparison.OrdinalIgnoreCase))
             {
-                Darkest = Color.FromArgb(0x19,0x19,0x19); Base = Color.FromArgb(0x20,0x20,0x20); Card = Color.FromArgb(0x28,0x28,0x28);
-                CardHover = Color.FromArgb(0x34,0x34,0x34); Input = Color.FromArgb(0x19,0x19,0x19); Border = Color.FromArgb(0x48,0x48,0x48); Elevated = Color.FromArgb(0x38,0x38,0x38);
-                TextPrimary = Color.White; TextSecondary = Color.FromArgb(210,210,210); TextMuted = Color.FromArgb(165,165,165); TextFaint = Color.FromArgb(125,125,125);
+                Darkest = Color.FromArgb(0x15, 0x16, 0x18); Base = Color.FromArgb(0x1B, 0x1C, 0x1F); Card = Color.FromArgb(0x23, 0x24, 0x28);
+                CardHover = Color.FromArgb(0x2E, 0x30, 0x35); Input = Color.FromArgb(0x15, 0x16, 0x18); Border = Color.FromArgb(0x3C, 0x3E, 0x44); Elevated = Color.FromArgb(0x30, 0x32, 0x37);
+                TextPrimary = Color.FromArgb(0xF5, 0xF5, 0xF5); TextSecondary = Color.FromArgb(0xCE, 0xCE, 0xCE); TextMuted = Color.FromArgb(0xA6, 0xA6, 0xA6); TextFaint = Color.FromArgb(0x85, 0x85, 0x85);
             }
 
             Color custom;
             if (TryParseHex(accentHex, out custom))
             {
-                Blurple = custom; BlurpleHover = Mix(custom, IsDark ? Color.White : Color.Black, .14); BlurpleDark = Mix(custom, Color.Black, .20); Link = custom;
+                Blurple = custom;
+                BlurpleHover = Mix(custom, IsDark ? Color.White : Color.Black, .18);
+                BlurpleDark = Mix(custom, Color.Black, .22);
+
+                // Keep link text readable on light backgrounds.
+                Link = IsDark ? custom : Mix(custom, Color.Black, .25);
             }
 
             UiScale = Math.Max(.85f, Math.Min(1.5f, scalePercent / 100f));
-            FontRegular = NewFont("Segoe UI", 9.5f, FontStyle.Regular); FontMedium = NewFont("Segoe UI Semibold", 9.5f, FontStyle.Regular);
-            FontSmall = NewFont("Segoe UI", 8.25f, FontStyle.Regular); FontSmallBold = NewFont("Segoe UI Semibold", 8.25f, FontStyle.Regular);
-            FontTitle = NewFont("Segoe UI Semibold", 14f, FontStyle.Regular); FontSubtitle = NewFont("Segoe UI Semibold", 11f, FontStyle.Regular); FontLabel = NewFont("Segoe UI Semibold", 8.25f, FontStyle.Regular);
+            ReplaceFont(ref FontRegular, "Segoe UI", 9.5f, FontStyle.Regular);
+            ReplaceFont(ref FontMedium, "Segoe UI Semibold", 9.5f, FontStyle.Regular);
+            ReplaceFont(ref FontSmall, "Segoe UI", 8.25f, FontStyle.Regular);
+            ReplaceFont(ref FontSmallBold, "Segoe UI Semibold", 8.25f, FontStyle.Regular);
+            ReplaceFont(ref FontTitle, "Segoe UI Semibold", 14f, FontStyle.Regular);
+            ReplaceFont(ref FontSubtitle, "Segoe UI Semibold", 11f, FontStyle.Regular);
+            ReplaceFont(ref FontLabel, "Segoe UI Semibold", 8.25f, FontStyle.Regular);
         }
 
-        private static Font NewFont(string family, float size, FontStyle style) { return new Font(family, size * UiScale, style); }
-        private static bool TryParseHex(string value, out Color color)
+        private static void ReplaceFont(ref Font field, string family, float size, FontStyle style)
+        {
+            Font old = field;
+            field = new Font(family, size * UiScale, style);
+
+            try
+            {
+                if (old != null)
+                    old.Dispose();
+            }
+            catch
+            {
+                // Shared fonts can still be in use during shutdown.
+            }
+        }
+
+        public static bool TryParseHex(string value, out Color color)
         {
             color = Blurple;
             if (string.IsNullOrEmpty(value)) return false;

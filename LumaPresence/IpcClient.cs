@@ -110,7 +110,7 @@ namespace LumaPresence
                     ".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
 
                 // A missing pipe fails fast, so walking every pipe stays cheap.
-                candidate.Connect(2000);
+                candidate.Connect(600);
                 stream = candidate;
             }
             catch (Exception ex)
@@ -135,13 +135,13 @@ namespace LumaPresence
                 return "Discord refused the handshake on " + name + ".";
             }
 
-            DateTime deadline = DateTime.UtcNow.AddSeconds(8);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(4);
 
             while (DateTime.UtcNow < deadline)
             {
                 int op;
                 string payload;
-                string readError = ReadFrame(2000, out op, out payload);
+                string readError = ReadFrame(500, out op, out payload);
 
                 if (readError != null)
                 {
@@ -197,7 +197,7 @@ namespace LumaPresence
                 }
             }
 
-            Diag.Log("ipc " + name + ": no READY within 8 seconds");
+            Diag.Log("ipc " + name + ": no READY within 4 seconds");
             CloseStream();
             return name + " never sent a READY reply.";
         }

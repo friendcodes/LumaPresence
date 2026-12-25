@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Net;
 using System.Windows.Forms;
 
 namespace LumaPresence
@@ -33,12 +32,55 @@ namespace LumaPresence
 
         public DsButton()
         {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
             Font = Theme.FontMedium;
             ForeColor = Theme.TextPrimary;
             Size = new Size(130, 36);
             Cursor = Cursors.Hand;
             TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            if (string.IsNullOrEmpty(AccessibleName))
+                AccessibleName = Text;
+
+            base.OnTextChanged(e);
+            Invalidate();
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Space || keyData == Keys.Enter)
+                return true;
+
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Enabled && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+
+            base.OnKeyDown(e);
         }
 
         public DsButtonKind Kind
@@ -125,10 +167,13 @@ namespace LumaPresence
             if (kind == DsButtonKind.Nav && active)
             {
                 using (SolidBrush pill = new SolidBrush(Theme.TextPrimary))
-                    g.FillPath(pill, Theme.RoundedPath(new Rectangle(0, Height / 2 - 9, 3, 18), 2));
+                using (GraphicsPath pillPath = Theme.RoundedPath(new Rectangle(0, Height / 2 - 9, 3, 18), 2))
+                    g.FillPath(pill, pillPath);
             }
 
-            Color textColor = Enabled ? ForeColor : Theme.TextFaint;
+            // Filled buttons always use light text so they stay readable in every theme.
+            bool filled = kind == DsButtonKind.Primary || kind == DsButtonKind.Success || kind == DsButtonKind.Danger;
+            Color textColor = !Enabled ? Theme.TextFaint : (filled ? Color.White : ForeColor);
             string label = string.IsNullOrEmpty(Glyph) ? Text : Glyph + "  " + Text;
 
             TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
@@ -169,6 +214,14 @@ namespace LumaPresence
             }
 
             TextRenderer.DrawText(g, label, Font, textBox, textColor, flags);
+
+            // Clear keyboard focus cue for people who navigate with Tab.
+            if (Focused && ShowFocusCues)
+            {
+                Color ring = filled ? Color.FromArgb(200, Color.White) : (Enabled ? Theme.Blurple : Theme.TextMuted);
+                Rectangle focusBox = new Rectangle(1, 1, Math.Max(0, Width - 3), Math.Max(0, Height - 3));
+                Theme.DrawRounded(g, focusBox, Math.Max(0, Radius - 1), ring, 2f);
+            }
         }
     }
 
@@ -183,8 +236,8 @@ namespace LumaPresence
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Input;
-            Height = 36;
-            Padding = new Padding(11, 8, 11, 8);
+            Height = 38;
+            Padding = new Padding(11, 9, 11, 9);
 
             Inner.BorderStyle = BorderStyle.None;
             Inner.BackColor = Theme.Input;
@@ -205,6 +258,23 @@ namespace LumaPresence
             Controls.Add(Inner);
             Controls.Add(placeholder);
             placeholder.BringToFront();
+        }
+
+        /// <summary>Gives the inner text box a name and help text for screen readers.</summary>
+        public void SetAccessible(string name, string description)
+        {
+            AccessibleName = name;
+            Inner.AccessibleName = name;
+            Inner.AccessibleDescription = description == null ? "" : description;
+            placeholder.AccessibleName = name;
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+
+            if (placeholder != null)
+                placeholder.Location = new Point(12, Math.Max(2, (Height - placeholder.PreferredHeight) / 2));
         }
 
         public string Placeholder
@@ -258,9 +328,44 @@ namespace LumaPresence
 
         public DsToggle()
         {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            Size = new Size(42, 24);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Size = new Size(44, 24);
             Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.CheckButton;
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (keyData == Keys.Space || keyData == Keys.Enter)
+                return true;
+
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Enabled && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnGotFocus(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            Invalidate();
+            base.OnLostFocus(e);
         }
 
         public bool Checked
@@ -328,6 +433,9 @@ namespace LumaPresence
 
             using (SolidBrush brush = new SolidBrush(Color.White))
                 g.FillEllipse(brush, knobX, box.Y + 3, knob, knob);
+
+            if (Focused && ShowFocusCues)
+                Theme.DrawRounded(g, new Rectangle(0, 1, Width - 1, Height - 2), (Height - 2) / 2, Theme.Blurple, 2f);
         }
     }
 
@@ -358,9 +466,10 @@ namespace LumaPresence
                 e.Graphics.FillRectangle(brush, e.Bounds);
 
             string text = GetItemText(Items[e.Index]);
+            Color textColor = selected ? Color.White : Theme.TextPrimary;
             TextRenderer.DrawText(e.Graphics, text, Font,
                 new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height),
-                Theme.TextPrimary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                textColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -482,10 +591,17 @@ namespace LumaPresence
         }
     }
 
-    /// <summary>Downloads and caches preview artwork off the UI thread.</summary>
+    /// <summary>
+    /// Downloads and caches preview artwork off the UI thread. The cache is small and bounded,
+    /// so browsing many posters cannot grow memory without limit.
+    /// </summary>
     internal static class ImageCache
     {
+        private const int MaxImages = 48;
+        private const int MaxBytes = 3 * 1024 * 1024;
+
         private static readonly Dictionary<string, Image> cache = new Dictionary<string, Image>(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<string> order = new List<string>();
         private static readonly HashSet<string> pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly object gate = new object();
 
@@ -498,7 +614,12 @@ namespace LumaPresence
             {
                 Image image;
                 if (cache.TryGetValue(url, out image))
+                {
+                    // Move to the most recently used end.
+                    order.Remove(url);
+                    order.Add(url);
                     return image;
+                }
             }
 
             return null;
@@ -527,13 +648,13 @@ namespace LumaPresence
 
                 try
                 {
-                    using (WebClient client = new WebClient())
-                    {
-                        client.Headers.Add("User-Agent", Net.UserAgent);
-                        byte[] data = client.DownloadData(url);
+                    byte[] data = Net.GetBytes(url, MaxBytes, 8000);
 
+                    if (data != null && data.Length > 0)
+                    {
                         using (System.IO.MemoryStream stream = new System.IO.MemoryStream(data))
-                            loaded = Image.FromStream(stream);
+                        using (Image decoded = Image.FromStream(stream))
+                            loaded = new Bitmap(decoded);
                     }
                 }
                 catch
@@ -544,8 +665,22 @@ namespace LumaPresence
                 lock (gate)
                 {
                     pending.Remove(url);
+
                     if (loaded != null)
+                    {
                         cache[url] = loaded;
+                        order.Add(url);
+
+                        while (order.Count > MaxImages)
+                        {
+                            string oldest = order[0];
+                            order.RemoveAt(0);
+
+                            // Drop the reference only. The garbage collector frees the image when no
+                            // control is painting or showing it, so eviction can never dispose live art.
+                            cache.Remove(oldest);
+                        }
+                    }
                 }
 
                 if (loaded == null)
@@ -710,10 +845,14 @@ namespace LumaPresence
     /// <summary>Stacks labelled fields down a page so pages stay easy to read and easy to extend.</summary>
     internal class FieldStack
     {
+        private const int FieldGap = 14;
+        private const int ToggleIndent = 56;
+
         private readonly Control host;
         private int y;
         private readonly int left;
         private readonly int width;
+        private int tabIndex;
 
         public FieldStack(Control host, int top, int left, int width)
         {
@@ -739,7 +878,7 @@ namespace LumaPresence
             title.AutoSize = true;
             title.Location = new Point(left, y);
             host.Controls.Add(title);
-            y += 24;
+            y += 26;
 
             if (!string.IsNullOrEmpty(description))
             {
@@ -751,10 +890,10 @@ namespace LumaPresence
                 sub.AutoSize = true;
                 sub.Location = new Point(left, y);
                 host.Controls.Add(sub);
-                y += sub.PreferredHeight + 6;
+                y += sub.PreferredHeight + 8;
             }
 
-            y += 6;
+            y += 4;
             return title;
         }
 
@@ -768,7 +907,7 @@ namespace LumaPresence
             note.AutoSize = true;
             note.Location = new Point(left, y);
             host.Controls.Add(note);
-            y += note.PreferredHeight + 10;
+            y += note.PreferredHeight + 12;
         }
 
         private void AddLabel(string text, string help)
@@ -794,7 +933,13 @@ namespace LumaPresence
                 Tips.Set(mark, help);
             }
 
-            y += 20;
+            y += 21;
+        }
+
+        private int NextTab()
+        {
+            tabIndex++;
+            return tabIndex;
         }
 
         public DsTextBox TextBox(string label, string placeholder, string help, int maxLength = 128, bool wide = true)
@@ -810,9 +955,11 @@ namespace LumaPresence
             // the temporary 200px panel width, then enlarged every field past the visible editor.
             box.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             host.Controls.Add(box);
+            box.SetAccessible(label, help);
+            box.Inner.TabIndex = NextTab();
             Tips.Set(box, help);
 
-            y += box.Height + 14;
+            y += box.Height + FieldGap;
             return box;
         }
 
@@ -828,9 +975,11 @@ namespace LumaPresence
             box.Width = width;
             box.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             host.Controls.Add(box);
+            box.SetAccessible(label, help);
+            box.Inner.TabIndex = NextTab();
             Tips.Set(box, help);
 
-            y += box.Height + 14;
+            y += box.Height + FieldGap;
             return box;
         }
 
@@ -843,10 +992,13 @@ namespace LumaPresence
             combo.Location = new Point(left, y);
             combo.Width = width;
             combo.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            combo.AccessibleName = label;
+            combo.AccessibleDescription = help == null ? "" : help;
+            combo.TabIndex = NextTab();
             host.Controls.Add(combo);
             Tips.Set(combo, help);
 
-            y += combo.Height + 14;
+            y += combo.Height + FieldGap;
             return combo;
         }
 
@@ -854,6 +1006,9 @@ namespace LumaPresence
         {
             DsToggle toggle = new DsToggle();
             toggle.Location = new Point(left, y);
+            toggle.AccessibleName = label;
+            toggle.AccessibleDescription = description == null ? (help == null ? "" : help) : description;
+            toggle.TabIndex = NextTab();
             host.Controls.Add(toggle);
 
             Label caption = new Label();
@@ -861,7 +1016,7 @@ namespace LumaPresence
             caption.Font = Theme.FontMedium;
             caption.ForeColor = Theme.TextPrimary;
             caption.AutoSize = true;
-            caption.Location = new Point(left + 54, y + 3);
+            caption.Location = new Point(left + ToggleIndent, y + 3);
             caption.Cursor = Cursors.Hand;
             caption.Click += delegate { toggle.Checked = !toggle.Checked; };
             host.Controls.Add(caption);
@@ -874,11 +1029,11 @@ namespace LumaPresence
                 sub.Text = description;
                 sub.Font = Theme.FontSmall;
                 sub.ForeColor = Theme.TextMuted;
-                sub.MaximumSize = new Size(width - 60, 0);
+                sub.MaximumSize = new Size(width - ToggleIndent - 4, 0);
                 sub.AutoSize = true;
-                sub.Location = new Point(left + 54, y + 22);
+                sub.Location = new Point(left + ToggleIndent, y + 23);
                 host.Controls.Add(sub);
-                used = 26 + sub.PreferredHeight;
+                used = 27 + sub.PreferredHeight;
             }
 
             Tips.Set(toggle, help);
@@ -897,10 +1052,13 @@ namespace LumaPresence
             number.Maximum = max;
             number.Location = new Point(left, y);
             number.Width = 110;
+            number.AccessibleName = label;
+            number.AccessibleDescription = help == null ? "" : help;
+            number.TabIndex = NextTab();
             host.Controls.Add(number);
             Tips.Set(number, help);
 
-            y += number.Height + 14;
+            y += number.Height + FieldGap;
             return number;
         }
 
@@ -911,6 +1069,8 @@ namespace LumaPresence
             button.Kind = kind;
             button.Width = buttonWidth;
             button.Location = new Point(left, y);
+            button.AccessibleDescription = help == null ? "" : help;
+            button.TabIndex = NextTab();
             host.Controls.Add(button);
             Tips.Set(button, help);
 
@@ -927,6 +1087,7 @@ namespace LumaPresence
             foreach (Control control in controls)
             {
                 control.Location = new Point(x, y);
+                control.TabIndex = NextTab();
                 host.Controls.Add(control);
                 x += control.Width + 10;
                 tallest = Math.Max(tallest, control.Height);

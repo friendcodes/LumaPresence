@@ -44,6 +44,7 @@ namespace LumaPresence
         private readonly List<int> attemptPipes = new List<int>();
         private int attemptIndex = -1;
         private string lastFailure = "";
+        private bool stoppedByUser;
 
         // Our own named pipe client, used when DiscordRPC.dll cannot handshake with the client.
         private IpcClient ipc;
@@ -72,9 +73,9 @@ namespace LumaPresence
             reconnectTimer.Interval = 5000;
             reconnectTimer.Tick += OnReconnectTick;
 
-            // This timer only watches for a handshake timeout. DiscordRPC owns its event loop.
+            // This timer only watches for a handshake timeout while a connection is pending.
             pumpTimer = new Timer();
-            pumpTimer.Interval = 250;
+            pumpTimer.Interval = 500;
             pumpTimer.Tick += OnPumpTick;
         }
 
@@ -140,6 +141,7 @@ namespace LumaPresence
             requestedPipe = pipe < 0 ? -1 : pipe;
             reconnectDelaySeconds = 5;
             lastFailure = "";
+            stoppedByUser = false;
 
             pipeQueue.Clear();
             attemptKinds.Clear();
@@ -147,39 +149,37 @@ namespace LumaPresence
             attemptIndex = -1;
 
             if (requestedPipe >= 0)
+            {
                 pipeQueue.Add(requestedPipe);
+            }
             else
+            {
                 pipeQueue.AddRange(LocalDiscord.FindPipes());
+
+                // No pipe was found. Probe the common ones directly, because some clients
+                // create their pipe after the directory listing and others hide it.
+                if (pipeQueue.Count == 0)
+                {
+                    for (int candidate = 0; candidate <= 3; candidate++)
+                        pipeQueue.Add(candidate);
+                }
+            }
 
             Diag.Log("connect: application " + activeApplicationId
                 + ", pipe setting " + (requestedPipe < 0 ? "automatic" : requestedPipe.ToString())
-                + ", pipes present " + (pipeQueue.Count == 0 ? "none" : string.Join(",", pipeQueue.ConvertAll(delegate (int p) { return p.ToString(); }).ToArray()))
-                + ". " + LocalDiscord.Describe());
+                + ", pipes to try " + (pipeQueue.Count == 0 ? "none" : string.Join(",", pipeQueue.ConvertAll(delegate (int p) { return p.ToString(); }).ToArray())));
 
-            // 1. The original LumaPresence path: DiscordRPC.dll on each pipe that really exists.
+            // 1. Our own pipe client first. It speaks the same protocol as DiscordRPC.dll but also
+            //    works with arRPC based clients (Equibop, Vesktop) that reject the library handshake.
             foreach (int found in pipeQueue)
             {
-                attemptKinds.Add(0);
+                attemptKinds.Add(1);
                 attemptPipes.Add(found);
             }
 
-            // 2. Our own pipe client. arRPC based clients (Equibop, Vesktop) do serve discord-ipc-0
-            //    but reject the library's handshake, which is exactly the failure you saw.
-            if (requestedPipe >= 0)
-            {
-                attemptKinds.Add(1);
-                attemptPipes.Add(requestedPipe);
-            }
-            else
-            {
-                // Missing pipes fail in milliseconds here, so cover all ten even if enumeration
-                // was blocked and pipeQueue came back empty.
-                for (int candidate = 0; candidate <= 9; candidate++)
-                {
-                    attemptKinds.Add(1);
-                    attemptPipes.Add(candidate);
-                }
-            }
+            // 2. DiscordRPC.dll as a fallback. With -1 it scans every pipe itself.
+            attemptKinds.Add(0);
+            attemptPipes.Add(requestedPipe);
 
             // 3. The arRPC WebSocket bridge on 6463-6472, for clients that open no pipe at all.
             attemptKinds.Add(2);
@@ -191,7 +191,7 @@ namespace LumaPresence
         /// <summary>Runs the next transport in the plan, or gives up and schedules a retry.</summary>
         private bool RunNextAttempt()
         {
-            if (disposed)
+            if (disposed || stoppedByUser)
                 return false;
 
             attemptIndex++;
@@ -243,6 +243,7 @@ namespace LumaPresence
 
                 if (error != null)
                 {
+                    candidate.Dispose();
                     HandleAttemptFailed(error);
                     return;
                 }
@@ -312,8 +313,19 @@ namespace LumaPresence
 
             Report(RpcStatus.Connecting, "Connecting through the arRPC bridge...");
 
-            bridge = new ArrpcClient();
-            bridge.Connect(activeApplicationId, OnBridgeResult, OnBridgeClosed);
+            ArrpcClient candidate = new ArrpcClient();
+            bridge = candidate;
+            candidate.Connect(activeApplicationId,
+                delegate(bool connected, string error)
+                {
+                    if (ReferenceEquals(bridge, candidate))
+                        OnBridgeResult(connected, error);
+                },
+                delegate
+                {
+                    if (ReferenceEquals(bridge, candidate))
+                        OnBridgeClosed();
+                });
             return true;
         }
 
@@ -393,11 +405,9 @@ namespace LumaPresence
                 client.OnConnectionFailed += OnConnectionFailed;
                 client.OnPresenceUpdate += OnPresenceUpdate;
 
-                // Keep the same file logger as the working original. If Equibop ever changes its
-                // pipe behaviour, the real library message is saved instead of being swallowed.
+                // Warnings and errors only, so a normal session writes nothing to disk.
                 string logFolder = Path.Combine(AppState.FolderPath, "logs");
-                Directory.CreateDirectory(logFolder);
-                client.Logger = new TimestampFileLogger(logFolder);
+                client.Logger = new TimestampFileLogger(logFolder, DiscordRPC.Logging.LogLevel.Warning);
 
                 connectStartedAt = DateTime.UtcNow;
                 waitingForReady = true;
@@ -438,9 +448,8 @@ namespace LumaPresence
                 return;
             }
 
-            // The original build simply waited for the library, so keep this generous: only give up
-            // on an attempt after 20 seconds instead of cutting a slow but valid handshake short.
-            if (DateTime.UtcNow.Subtract(connectStartedAt).TotalSeconds > 20)
+            // Give up on a silent pipe after a few seconds so the next transport can be tried.
+            if (DateTime.UtcNow.Subtract(connectStartedAt).TotalSeconds > 8)
             {
                 waitingForReady = false;
                 pumpTimer.Stop();
@@ -455,7 +464,7 @@ namespace LumaPresence
         /// </summary>
         private void HandleAttemptFailed(string message)
         {
-            if (disposed)
+            if (disposed || stoppedByUser)
                 return;
 
             if (!string.IsNullOrEmpty(message))
@@ -469,6 +478,8 @@ namespace LumaPresence
 
         public void Stop()
         {
+            stoppedByUser = true;
+            waitingForReady = false;
             requestedPipe = -1;
             pipeQueue.Clear();
             attemptKinds.Clear();
@@ -600,7 +611,7 @@ namespace LumaPresence
             if (p.ActivityType == 0 && p.PartyMax > 0)
             {
                 presence.Party = new Party();
-                presence.Party.ID = "lumapresence-kitazilla";
+                presence.Party.ID = "lumapresence-friendcodes";
                 presence.Party.Size = Math.Max(1, Math.Min(p.PartySize, p.PartyMax));
                 presence.Party.Max = p.PartyMax;
             }
@@ -696,7 +707,7 @@ namespace LumaPresence
             if (p.ActivityType == 0 && p.PartyMax > 0)
             {
                 Dictionary<string, object> party = new Dictionary<string, object>();
-                party["id"] = "lumapresence-kitazilla";
+                party["id"] = "lumapresence-friendcodes";
                 party["size"] = new List<object>
                 {
                     (double)Math.Max(1, Math.Min(p.PartySize, p.PartyMax)),
@@ -839,7 +850,7 @@ namespace LumaPresence
 
         private void ScheduleReconnect()
         {
-            if (disposed || !AppState.Options.AutoReconnect)
+            if (disposed || stoppedByUser || !AppState.Options.AutoReconnect)
                 return;
 
             reconnectDelaySeconds = Math.Min(60, Math.Max(5, reconnectDelaySeconds));
@@ -861,7 +872,7 @@ namespace LumaPresence
         {
             reconnectTimer.Stop();
 
-            if (disposed || !AppState.Options.AutoReconnect || Status == RpcStatus.Connected)
+            if (disposed || stoppedByUser || !AppState.Options.AutoReconnect || Status == RpcStatus.Connected)
                 return;
 
             // Gentle backoff keeps the app idle instead of hammering the pipe.
@@ -876,6 +887,9 @@ namespace LumaPresence
 
         private void OnReady(object sender, DiscordRPC.Message.ReadyMessage args)
         {
+            if (!ReferenceEquals(sender, client))
+                return;
+
             reconnectDelaySeconds = 5;
             reconnectTimer.Stop();
             pumpTimer.Stop();
@@ -891,11 +905,17 @@ namespace LumaPresence
 
         private void OnPresenceUpdate(object sender, DiscordRPC.Message.PresenceMessage args)
         {
+            if (!ReferenceEquals(sender, client))
+                return;
+
             Report(RpcStatus.Connected, string.IsNullOrEmpty(DiscordUser) ? "Presence is live" : "Live as " + DiscordUser);
         }
 
         private void OnError(object sender, DiscordRPC.Message.ErrorMessage args)
         {
+            if (!ReferenceEquals(sender, client))
+                return;
+
             // A bad application ID or a rejected payload is a real error: report it, do not walk pipes.
             Report(RpcStatus.Error, args == null ? "Discord reported an error" : args.Message);
             ScheduleReconnect();
@@ -903,7 +923,10 @@ namespace LumaPresence
 
         private void OnConnectionFailed(object sender, DiscordRPC.Message.ConnectionFailedMessage args)
         {
-            // Discord is not listening on this pipe, so try the next one exactly as the original did.
+            if (!ReferenceEquals(sender, client))
+                return;
+
+            // Discord is not listening on this pipe, so try the next transport.
             if (Status == RpcStatus.Connected)
                 return;
 

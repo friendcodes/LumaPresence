@@ -1,138 +1,94 @@
 using DiscordRPC.Logging;
 using System;
 using System.IO;
+using System.Text;
 
 namespace LumaPresence
 {
     /// <summary>
-    /// Logs the outputs to a file with a timestamp
+    /// Small file logger for the Discord RPC library. It defaults to warnings and errors only,
+    /// so normal use writes nothing to disk, and it keeps at most a couple of small files.
     /// </summary>
     public class TimestampFileLogger : ILogger
     {
-        /// <summary>
-        /// The level of logging to apply to this logger.
-        /// </summary>
         public LogLevel Level { get; set; }
-
-        /// <summary>
-        /// Path for the log files without a trailing backslash.
-        /// </summary>
         public string LogsPath { get; set; }
 
-        private string LogExt = ".log";
+        private const long MaxFileBytes = 512 * 1024;
+        private readonly object fileLock = new object();
+        private readonly string logFile;
 
-        private object filelock;
-
-        /// <summary>
-        /// Creates a new instance of the file logger
-        /// </summary>
-        /// <param name="path">The path of the log file.</param>
         public TimestampFileLogger(string path)
-            : this(path, LogLevel.Trace) { }
+            : this(path, LogLevel.Warning) { }
 
-        /// <summary>
-        /// Creates a new instance of the file logger
-        /// </summary>
-        /// <param name="path">The path of the log file.</param>
-        /// <param name="level">The level to assign to the logger.</param>
         public TimestampFileLogger(string path, LogLevel level)
         {
             Level = level;
             LogsPath = path;
-            filelock = new object();
+            logFile = Path.Combine(path, "rpc.log");
 
-            Directory.CreateDirectory(path);
             try
             {
+                Directory.CreateDirectory(path);
+
                 foreach (string old in Directory.GetFiles(path, "*.log"))
-                    if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-14)) File.Delete(old);
-            }
-            catch { }
-
-            /* Don't need this code right now, but might be useful later
-            var fileInfo = new FileInfo(LogFile);
-
-            if (fileInfo.Exists && fileInfo.Length >= 5 * 1024 * 1024)
-            {
-                lock (filelock)
                 {
-                    File.Move(LogFile, LogFile + ".0");
+                    if (string.Equals(old, logFile, StringComparison.OrdinalIgnoreCase))
+                        continue;
 
-                    int fileCount = 0;
-
-                    while (File.Exists(LogFile + "." + (fileCount + 1)))
-                        fileCount++;
-
-                    for (int i = fileCount; i >= 0; i--)
-                    {
-                        File.Move(LogFile + "." + i, LogFile + "." + (i + 1));
-                    }
+                    if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-14))
+                        File.Delete(old);
                 }
             }
-            */
+            catch
+            {
+                // Logging setup must never stop the app.
+            }
         }
 
-        /// <summary>
-        /// Base function for logging.
-        /// </summary>
-        /// <param name="logType"></param>
-        /// <param name="logLevel"></param>
-        /// <param name="message"></param>
-        /// <param name="args"></param>
-        private void Log(string logType, LogLevel logLevel, string message, params object[] args)
+        private void Write(string logType, LogLevel logLevel, string message, object[] args)
         {
-            if (Level > logLevel) return;
+            if (Level > logLevel)
+                return;
 
-            lock (filelock)
+            lock (fileLock)
             {
                 try
                 {
-                    string logFile = Path.Combine(LogsPath, DateTime.Now.ToString("yyyy-MM-dd") + LogExt);
-                    if (File.Exists(logFile) && new FileInfo(logFile).Length > 2 * 1024 * 1024) return;
-                    File.AppendAllText(logFile, "[" + DateTime.Now.ToString("HH:mm:ss") + "] " + logType + ": " + (args.Length > 0 ? string.Format(message, args) : message) + "\r\n");
+                    if (File.Exists(logFile) && new FileInfo(logFile).Length > MaxFileBytes)
+                        File.Delete(logFile);
+
+                    string line = "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + logType + ": "
+                        + (args != null && args.Length > 0 ? string.Format(message, args) : message)
+                        + Environment.NewLine;
+
+                    File.AppendAllText(logFile, line, Encoding.UTF8);
                 }
-                catch { }
+                catch
+                {
+                    // Best effort only.
+                }
             }
         }
 
-        /// <summary>
-        /// Detailed log messages
-        /// </summary>
-        /// <param name="message"></param>
-        /// <param name="args"></param>
         public void Trace(string message, params object[] args)
         {
-            Log("TRACE", LogLevel.Trace, message, args);
+            Write("TRACE", LogLevel.Trace, message, args);
         }
 
-        /// <summary>
-        /// Informative log messages
-        /// </summary>
-        /// <param name="message"></param>
-        /// <param name="args"></param>
         public void Info(string message, params object[] args)
         {
-            Log(" INFO", LogLevel.Info, message, args);
+            Write(" INFO", LogLevel.Info, message, args);
         }
 
-        /// <summary>
-        /// Warning log messages
-        /// </summary>
-        /// <param name="message"></param>
-        /// <param name="args"></param>
         public void Warning(string message, params object[] args)
         {
-            Log(" WARN", LogLevel.Warning, message, args);
+            Write(" WARN", LogLevel.Warning, message, args);
         }
 
-        /// <summary>
-        /// Error log messsages
-        /// </summary>
-        /// <param name="message"></param>
-        /// <param name="args"></param>
         public void Error(string message, params object[] args)
         {
-            Log("ERROR", LogLevel.Error, message, args);
+            Write("ERROR", LogLevel.Error, message, args);
         }
     }
 }

@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 rem ===================================================================
 rem  LumaPresence - build without installing anything
 rem  Uses the C# compiler that already ships inside Windows.
-rem  Developed by kitazilla.
+rem  Developed by friendcodes.
 rem ===================================================================
 
 cd /d "%~dp0"

@@ -89,28 +89,72 @@ namespace LumaPresence
     {
         public static string OptionalTmdbKey = "";
 
+        // Small result cache: typing the same title again, or editing it back, costs no network call.
+        private const int CacheLimit = 96;
+        private static readonly TimeSpan CacheLife = TimeSpan.FromMinutes(5);
+        private static readonly Dictionary<string, CacheEntry> cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
+        private static readonly object cacheGate = new object();
+
+        private sealed class CacheEntry
+        {
+            public List<MediaItem> Items;
+            public DateTime CreatedUtc;
+        }
+
         public static List<MediaItem> Search(MediaCategory category, string query)
         {
             if (string.IsNullOrEmpty(query) || query.Trim().Length == 0)
                 return new List<MediaItem>();
 
+            string trimmed = query.Trim();
+            string key = ((int)category).ToString(CultureInfo.InvariantCulture) + "|" + trimmed.ToLowerInvariant();
+
+            lock (cacheGate)
+            {
+                CacheEntry cached;
+                if (cache.TryGetValue(key, out cached) && DateTime.UtcNow - cached.CreatedUtc < CacheLife)
+                    return cached.Items;
+            }
+
+            List<MediaItem> results;
+
             switch (category)
             {
                 case MediaCategory.FilmsAndTv:
-                    return SearchImdb(query);
+                    results = SearchImdb(trimmed);
+                    break;
                 case MediaCategory.TvShows:
-                    return SearchTvMaze(query);
+                    results = SearchTvMaze(trimmed);
+                    break;
                 case MediaCategory.Anime:
-                    return SearchJikan(query, "anime");
+                    results = SearchJikan(trimmed, "anime");
+                    break;
                 case MediaCategory.Manga:
-                    return SearchJikan(query, "manga");
+                    results = SearchJikan(trimmed, "manga");
+                    break;
                 case MediaCategory.VisualNovels:
-                    return SearchVndb(query);
+                    results = SearchVndb(trimmed);
+                    break;
                 case MediaCategory.Music:
-                    return SearchItunes(query);
+                    results = SearchItunes(trimmed);
+                    break;
                 default:
-                    return new List<MediaItem>();
+                    results = new List<MediaItem>();
+                    break;
             }
+
+            lock (cacheGate)
+            {
+                if (cache.Count >= CacheLimit)
+                    cache.Clear();
+
+                CacheEntry entry = new CacheEntry();
+                entry.Items = results ?? new List<MediaItem>();
+                entry.CreatedUtc = DateTime.UtcNow;
+                cache[key] = entry;
+            }
+
+            return results ?? new List<MediaItem>();
         }
 
         /// <summary>
@@ -132,7 +176,8 @@ namespace LumaPresence
             };
 
             List<Lookup> lookups = new List<Lookup>();
-            List<System.Threading.Thread> threads = new List<System.Threading.Thread>();
+            int remaining = categories.Length;
+            System.Threading.ManualResetEvent done = new System.Threading.ManualResetEvent(false);
 
             foreach (MediaCategory category in categories)
             {
@@ -141,14 +186,21 @@ namespace LumaPresence
                 lookup.Query = query;
                 lookups.Add(lookup);
 
-                System.Threading.Thread thread = new System.Threading.Thread(new System.Threading.ThreadStart(lookup.Run));
-                thread.IsBackground = true;
-                thread.Start();
-                threads.Add(thread);
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate(object state)
+                {
+                    Lookup work = (Lookup)state;
+                    try { work.Run(); }
+                    catch { }
+                    if (System.Threading.Interlocked.Decrement(ref remaining) == 0)
+                    {
+                        try { done.Set(); } catch { }
+                    }
+                }, lookup);
             }
 
-            foreach (System.Threading.Thread thread in threads)
-                thread.Join(7000);
+            // Wait for all catalogues, but never longer than a few seconds.
+            done.WaitOne(4000);
+            try { done.Close(); } catch { }
 
             // Take one result from each source in turn so no single catalogue dominates.
             int index = 0;

@@ -19,8 +19,11 @@ for path in (root / 'LumaPresence').glob('*.cs'):
     if '$"' in text or 'nameof(' in text:
         raise SystemExit('Newer C# syntax is incompatible with BUILD.bat: ' + str(path))
 for path in root.rglob('*'):
-    if path.is_file() and path.suffix.lower() in {'.cs','.md','.ps1','.yml','.yaml','.json','.iss','.txt'}:
+    if path.is_file() and path.suffix.lower() in {'.cs','.md','.ps1','.yml','.yaml','.json','.iss','.txt','.bat'}:
         text = path.read_text(encoding='utf-8-sig')
         if '\u2014' in text or '—' in text:
             raise SystemExit('Em dash found: ' + str(path))
+        # AppState.cs keeps the old folder name only to migrate existing settings.
+        if 'kitazilla' in text.lower() and path.name not in ('validate-source.py', 'AppState.cs'):
+            raise SystemExit('Old author name found: ' + str(path))
 print('LumaPresence source validation passed.')
