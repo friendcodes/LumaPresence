@@ -2,7 +2,9 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,28 +14,58 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read release version
+        id: meta
+        shell: powershell
+        run: |
+          $meta = Get-Content "releases/latest.json" -Raw | ConvertFrom-Json
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$($meta.tag)" -Encoding ascii
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$($meta.version)" -Encoding ascii
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "notes=$($meta.notes)" -Encoding ascii
+      - name: Check whether release already exists
+        id: check
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "publish=false" -Encoding ascii
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "publish=true" -Encoding ascii
+          }
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.publish == 'true'
         with:
           python-version: "3.x"
       - name: Validate source
+        if: steps.check.outputs.publish == 'true'
         run: python scripts/validate-source.py
       - name: Build portable application
+        if: steps.check.outputs.publish == 'true'
         shell: cmd
         run: BUILD-CI.bat
       - name: Create portable package
+        if: steps.check.outputs.publish == 'true'
         shell: powershell
-        run: scripts/package-release.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+        run: scripts/package-release.ps1 -Version ${{ steps.meta.outputs.version }}
       - name: Install Inno Setup
+        if: steps.check.outputs.publish == 'true'
         shell: powershell
         run: choco install innosetup --no-progress -y
       - name: Build installer
+        if: steps.check.outputs.publish == 'true'
         shell: powershell
-        run: scripts/build-installer.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+        run: scripts/build-installer.ps1 -Version ${{ steps.meta.outputs.version }}
       - name: Write checksums
+        if: steps.check.outputs.publish == 'true'
         shell: powershell
         run: scripts/write-checksums.ps1
       - uses: softprops/action-gh-release@v2
+        if: steps.check.outputs.publish == 'true'
         with:
-          generate_release_notes: true
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          body: ${{ steps.meta.outputs.notes }}
           files: |
             dist/*
