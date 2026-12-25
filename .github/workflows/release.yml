@@ -28,8 +28,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "${{ steps.meta.outputs.tag }}" --repo "${{ github.repository }}" *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $headers = @{ Authorization = "Bearer ${{ github.token }}" }
+          $url = "https://api.github.com/repos/${{ github.repository }}/releases/tags/${{ steps.meta.outputs.tag }}"
+          $exists = $false
+          try {
+            Invoke-RestMethod -Uri $url -Headers $headers | Out-Null
+            $exists = $true
+          } catch {
+            $exists = $false
+          }
+          if ($exists) {
             Add-Content -Path $env:GITHUB_OUTPUT -Value "publish=false" -Encoding ascii
           } else {
             Add-Content -Path $env:GITHUB_OUTPUT -Value "publish=true" -Encoding ascii
